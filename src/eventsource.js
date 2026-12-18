@@ -24,9 +24,23 @@ import {
 	TEXT_EVENT_STREAM,
 } from "./constants.js";
 
+/**
+ * An EventEmitter-based abstraction over the EventSource API for streaming
+ * server-sent events to HTTP clients.
+ *
+ * @extends EventEmitter
+ */
 export class EventSource extends EventEmitter {
+	/** @type {NodeJS.Timeout|null} */
 	#heartbeatTimeout = null;
 
+	/**
+	 * Creates an EventSource instance with optional messages to be transmitted
+	 * on successful connection.
+	 *
+	 * @param {EventSourceConfig|string} [config] Options object or initial event name string
+	 * @param {...EventSourceArg} args Initial messages to send on connection
+	 */
 	constructor(config, ...args) {
 		const str = typeof config === STRING,
 			obj = !str && config !== void 0 && config instanceof Object;
@@ -42,6 +56,14 @@ export class EventSource extends EventEmitter {
 		this.setMaxListeners(INT_0);
 	}
 
+	/**
+	 * Initializes the SSE stream, sets response headers, and starts the
+	 * heartbeat if configured.
+	 *
+	 * @param {import("node:http").IncomingMessage} [req] HTTP incoming request
+	 * @param {import("node:http").ServerResponse} [res] HTTP server response
+	 * @returns {this} The EventSource instance
+	 */
 	init(req, res) {
 		let id = INT_NEG_1;
 		const fn = (arg) => this.#transmit(res, arg, ++id);
@@ -74,6 +96,11 @@ export class EventSource extends EventEmitter {
 		return this;
 	}
 
+	/**
+	 * Starts the heartbeat interval, sending a ping when listeners are present.
+	 *
+	 * @private
+	 */
 	#startHeartbeat() {
 		this.#heartbeatTimeout = setTimeout(() => {
 			if (this.listenerCount(DATA) > 0) {
@@ -86,6 +113,14 @@ export class EventSource extends EventEmitter {
 		}, this.heartbeat.ms);
 	}
 
+	/**
+	 * Transmits a message to the client as an SSE frame.
+	 *
+	 * @private
+	 * @param {import("node:http").ServerResponse} res HTTP server response
+	 * @param {{data: unknown, event?: string}} arg Message payload
+	 * @param {number} id Message ID
+	 */
 	#transmit(res, arg, id) {
 		res.write(ID_MSG.replace(ID_TOKEN, id));
 
@@ -101,12 +136,25 @@ export class EventSource extends EventEmitter {
 		);
 	}
 
+	/**
+	 * Emits a data event that is transmitted to the client.
+	 *
+	 * @param {unknown} data Message data — objects are JSON-stringified
+	 * @param {string} [event] Custom event name (default: `"message"`)
+	 * @param {number} [id] Message ID for client reconnection
+	 * @returns {this} The EventSource instance
+	 */
 	send(data, event, id) {
 		this.emit(DATA, { data, event, id });
 
 		return this;
 	}
 
+	/**
+	 * Stops the heartbeat interval if one is active.
+	 *
+	 * @returns {this} The EventSource instance
+	 */
 	stop() {
 		if (this.#heartbeatTimeout !== null) {
 			clearTimeout(this.#heartbeatTimeout);
@@ -117,6 +165,12 @@ export class EventSource extends EventEmitter {
 	}
 }
 
+/**
+ * Factory function that creates and returns an EventSource instance.
+ *
+ * @param {...EventSourceArg} args Config options and initial messages
+ * @returns {EventSource} The EventSource instance
+ */
 export function eventsource(...args) {
 	return new EventSource(...args);
 }
