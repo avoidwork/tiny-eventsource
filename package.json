@@ -36,10 +36,10 @@
     "events",
     "streaming"
   ],
-    "files": [
-        "dist",
-        "types/eventsource.d.ts"
-    ],
+  "files": [
+    "dist",
+    "types/eventsource.d.ts"
+  ],
   "author": "Jason Mulligan <jason.mulligan@avoidwork.com>",
   "license": "BSD-3-Clause",
   "bugs": {
@@ -49,8 +49,8 @@
   "devDependencies": {
     "auto-changelog": "2.7.0",
     "husky": "9.1.7",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.65.0",
-    "rollup": "^4.0.0"
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "rollup": "^5.0.2"
   }
 }
