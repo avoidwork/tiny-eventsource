@@ -15,9 +15,12 @@ When updating this document, append new information or sections. Do NOT delete o
 The following are **strictly prohibited**:
 
 - Hardcoded secrets, API keys, or credentials.
-- `console.log()` in production code.
+- `console.log()` statements in production code (use `console.warn()` / `console.error()`).
+- `eval()`, `new Function()` at any level.
+- `*` imports (`import * as x from 'y'`).
 - Mutating a list while iterating over it.
-- Blocking I/O inside async functions.
+- Blocking I/O (`fs.readFileSync`, synchronous HTTP clients) inside async functions.
+- Bypassing the auth middleware.
 
 ### 1.2 Security Rules
 
@@ -25,20 +28,28 @@ Follow the [OWASP Top 10](https://owasp.org/www-project-top-10/) for every piece
 
 - Never store plaintext secrets. Use `process.env`.
 - Validate and sanitize all user input.
-- Log at structured level. Strip PII before logging.
+- File uploads must pass whitelist + MIME validation.
+- Use parameterized queries. Never concatenate user input into queries.
+- Implement secure token verification. Reject tokens with weak algorithms.
+- Log at structured JSON level. Strip PII before logging.
+- Validate all outbound tool URLs against an allowlist. Disallow `file://`, `gopher://`, `dict://` schemes.
 
 ### 1.3 Git Operations
 
 - **Never rebase under any circumstance without explicit agreement from the user.** Never assume your decision is correct.
-- **Never push to any branch without explicit user approval.** Git changes (checkout, reset, revert, amend) are local operations — do not auto-push. Always ask "Push to remote?" before running `git push`.
+- **Never amend a commit.** Use additional commits instead.
 - Never force push.
+- **Skill execution is implied authorization.** When a skill is executing — standalone or as part of a chained workflow — the skill's own directives constitute the user's authorization for the git operations it performs (staging, committing, pushing, and opening a PR on the branch it created). Do not halt to request explicit agreement for these. The prohibitions above (rebase, amend, force-push) still apply and are never implied by skill execution.
 
 ### 1.4 Core Principles
 
-- **DRY**: Extract repeated logic into functions or utilities.
-- **KISS**: Prefer simple, readable code over clever solutions.
-- **YAGNI**: Do NOT build features not required by the current spec.
-- **Single Responsibility**: Each module must have one reason to change.
+- **DRY**: Extract repeated logic into functions or utilities. No copy-paste code blocks greater than three lines.
+- **KISS**: Prefer simple, readable code over clever solutions. If a solution requires more than three levels of indentation or a helper with more than 10 lines, reconsider it.
+- **YAGNI**: Do NOT build features, abstractions, or configurations not required by the current spec. No generic "future-proof" wrappers. Ad-hoc solutions are acceptable as long as they serve a present requirement.
+- **No Unneeded Refactoring**: Do not refactor working code for style, naming, or structure unless it directly addresses a bug, improves performance, or is required by the current spec. Refactoring without a clear purpose wastes time and introduces risk.
+- **Single Responsibility**: Each module, class, and function must have one reason to change.
+- **Open/Closed**: Extend via composition — not by modifying existing logic.
+- **Dependency Inversion**: Depend on abstractions for external services. Inject implementations.
 
 ---
 
@@ -74,7 +85,7 @@ tiny-eventsource/
 | `npm run build`     | Lint and build (rollup)              |
 | `npm test`          | Lint and run tests with coverage     |
 | `npm run lint`      | oxlint check + formatting check      |
-| `npm run fix`       | oxlint auto-fix + format write        |
+| `npm run fix`       | oxlint auto-fix + format write       |
 | `npm run rollup`    | Bundle CJS + ESM                     |
 | `npm run changelog` | Generate changelog from commits      |
 
@@ -194,6 +205,8 @@ If a `.github/PULL_REQUEST_TEMPLATE.md` file exists, it MUST be used when creati
 ---
 
 ## 6. Operational Rules
+
+Session learnings — critical gotchas that affect how code must be written and tested.
 
 ### 6.1 Coverage
 
