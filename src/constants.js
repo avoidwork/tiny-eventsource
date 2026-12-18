@@ -1,23 +1,74 @@
+/**
+ * SSE protocol constants and defaults.
+ *
+ * @module constants
+ */
+
+/** The `data` event name used for message transmission. */
 export const DATA = "data";
+
+/** Empty string sentinel. */
 export const EMPTY = "";
+
+/** SSE `id:` field template. */
 export const ID_MSG = "id: %ID\n";
+
+/** Token replaced within {@link ID_MSG}. */
 export const ID_TOKEN = "%ID";
+
+/** SSE `event:` field template. */
 export const EVENT_MSG = "event: %EVENT\n";
+
+/** Token replaced within {@link EVENT_MSG}. */
 export const EVENT_TOKEN = "%EVENT";
+
+/** SSE `data:` field template terminated by a blank line. */
 export const DATA_MSG = "data: %DATA\n\n";
+
+/** Token replaced within {@link DATA_MSG}. */
 export const DATA_TOKEN = "%DATA";
+
+/** The `string` primitive type name. */
 export const STRING = "string";
+
+/** The `object` primitive type name. */
 export const OBJECT = "object";
+
+/** Default event name for heartbeat/ping messages. */
 export const MESSAGE = "message";
+
+/** The `number` primitive type name. */
 export const NUMBER = "number";
+
+/** Default heartbeat message. */
 export const PING = "ping";
+
+/** Integer `-1` sentinel. */
 export const INT_NEG_1 = -1;
+
+/** Integer `0` sentinel. */
 export const INT_0 = 0;
+
+/** Integer `200` sentinel. */
 export const INT_200 = 200;
+
+/** HTTP `content-type` header name. */
 export const CONTENT_TYPE = "content-type";
+
+/** SSE media type. */
 export const TEXT_EVENT_STREAM = "text/event-stream";
+
+/** HTTP `cache-control` header name. */
 export const CACHE_CONTROL = "cache-control";
+
+/** Cache-control value for SSE responses. */
 export const NO_STORE_MAX_AGE_0 = "no-store, max-age=0";
+
+/** HTTP `connection` header name. */
 export const CONNECTION = "connection";
+
+/** HTTP keep-alive connection value. */
 export const KEEP_ALIVE = "keep-alive";
+
+/** The `close` event name. */
 export const CLOSE = "close";
