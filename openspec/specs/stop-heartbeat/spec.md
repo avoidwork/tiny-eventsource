@@ -1,4 +1,6 @@
-## ADDED Requirements
+# stop-heartbeat
+
+## Requirements
 
 ### Requirement: EventSource SHALL have a stop() method that cancels the heartbeat timeout
 
