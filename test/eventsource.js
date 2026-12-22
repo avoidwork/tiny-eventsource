@@ -129,6 +129,64 @@ test("repeated stop() calls are safe", function () {
 	});
 });
 
+test("circular reference payload does not throw", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	const circular = {};
+	circular.self = circular;
+
+	assert.doesNotThrow(() => es.send(circular), "Circular payload should not throw");
+	assert.ok(chunks.join("").startsWith("id: 0\n"), "Should transmit a frame");
+});
+
+test("BigInt payload does not throw", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+
+	assert.doesNotThrow(() => es.send({ value: 10n }), "BigInt payload should not throw");
+	assert.ok(chunks.join("").startsWith("id: 0\n"), "Should transmit a frame");
+});
+
+test("throwing toJSON payload does not throw", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	const bad = {
+		toJSON() {
+			throw new Error("boom");
+		},
+	};
+
+	assert.doesNotThrow(() => es.send(bad), "Throwing toJSON payload should not throw");
+	assert.ok(chunks.join("").startsWith("id: 0\n"), "Should transmit a frame");
+});
+
 test("CLOSE event stops heartbeat — no ping after disconnect", async function () {
 	const ms = 250;
 	const req = {

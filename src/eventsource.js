@@ -116,6 +116,11 @@ export class EventSource extends EventEmitter {
 	/**
 	 * Transmits a message to the client as an SSE frame.
 	 *
+	 * Serialization failures (circular references, BigInt, throwing `toJSON`)
+	 * are caught and fall back to `String(data)`, so no exception escapes the
+	 * emit chain — including when transmission is triggered by the heartbeat
+	 * timer.
+	 *
 	 * @private
 	 * @param {import("node:http").ServerResponse} res HTTP server response
 	 * @param {{data: unknown, event?: string}} arg Message payload
@@ -128,12 +133,27 @@ export class EventSource extends EventEmitter {
 			res.write(EVENT_MSG.replace(EVENT_TOKEN, arg.event));
 		}
 
-		res.write(
-			DATA_MSG.replace(
-				DATA_TOKEN,
-				typeof arg.data === OBJECT ? JSON.stringify(arg.data) : arg.data,
-			),
-		);
+		res.write(DATA_MSG.replace(DATA_TOKEN, this.#serialize(arg.data)));
+	}
+
+	/**
+	 * Serializes message data for transmission, falling back to a string
+	 * representation when JSON serialization fails.
+	 *
+	 * @private
+	 * @param {unknown} data Message data
+	 * @returns {string} The serialized payload
+	 */
+	#serialize(data) {
+		if (typeof data !== OBJECT) {
+			return String(data);
+		}
+
+		try {
+			return JSON.stringify(data);
+		} catch {
+			return String(data);
+		}
 	}
 
 	/**
