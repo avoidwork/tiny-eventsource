@@ -18,6 +18,7 @@ const mockRequest = {
 const mockResponse = {
 	statusCode: 0,
 	headers: {},
+	on: () => void 0,
 	setHeader: (key, value) => {
 		mockResponse.headers[key] = value;
 	},
@@ -138,6 +139,7 @@ test("multi-line data is emitted as one data field per line", async function () 
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
+		on: () => void 0,
 		write: (chunk) => chunks.push(chunk),
 	};
 	es.init(void 0, res);
@@ -156,6 +158,7 @@ test("payload with newlines cannot forge SSE frames", async function () {
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
+		on: () => void 0,
 		write: (chunk) => chunks.push(chunk),
 	};
 	es.init(void 0, res);
@@ -181,6 +184,7 @@ test("event names with CR/LF cannot inject fields", async function () {
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
+		on: () => void 0,
 		write: (chunk) => chunks.push(chunk),
 	};
 	es.init(void 0, res);
@@ -203,6 +207,7 @@ test("dollar patterns in payloads pass through verbatim", async function () {
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
+		on: () => void 0,
 		write: (chunk) => chunks.push(chunk),
 	};
 	es.init(void 0, res);
@@ -213,6 +218,95 @@ test("dollar patterns in payloads pass through verbatim", async function () {
 		frame.includes("data: price $& $$ $` $'"),
 		"Dollar patterns should pass through verbatim",
 	);
+});
+
+test("send after response end is a no-op", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		writableEnded: true,
+		on: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+
+	assert.doesNotThrow(() => es.send("hello"), "Send after end should not throw");
+	assert.equal(chunks.length, 0, "Should not write to an ended response");
+});
+
+test("send to a destroyed response is a no-op", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		destroyed: true,
+		on: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+
+	assert.doesNotThrow(() => es.send("hello"), "Send to destroyed response should not throw");
+	assert.equal(chunks.length, 0, "Should not write to a destroyed response");
+});
+
+test("write failure stops heartbeat and emits close", async function () {
+	const es = eventsource({ ms: 100 });
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => {
+			throw new Error("write failed");
+		},
+	};
+	let closed = false;
+	es.on("close", () => {
+		closed = true;
+	});
+	es.init(void 0, res);
+
+	assert.doesNotThrow(() => es.send("hello"), "Write failure should not throw");
+	assert.ok(closed, "close should be emitted on write failure");
+});
+
+test("res close event triggers cleanup", async function () {
+	const ms = 100;
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource({ ms }, "Hello World!");
+	let closed = false;
+	es.on("close", () => {
+		closed = true;
+	});
+	es.init(void 0, res);
+
+	res.handlers.close();
+	assert.ok(closed, "close should be emitted when the response closes");
+	assert.equal(es.listenerCount("data"), 0, "transmit listener should be removed");
 });
 
 test("CLOSE event stops heartbeat — no ping after disconnect", async function () {
@@ -231,6 +325,7 @@ test("CLOSE event stops heartbeat — no ping after disconnect", async function 
 	const res = {
 		statusCode: 0,
 		headers: {},
+		on: () => void 0,
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
