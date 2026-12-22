@@ -14,6 +14,9 @@ import {EventEmitter}from'node:events';/**
 /** The `data` event name used for message transmission. */
 const DATA = "data";
 
+/** Empty string sentinel. */
+const EMPTY = "";
+
 /** SSE `id:` field template. */
 const ID_MSG = "id: %ID\n";
 
@@ -26,11 +29,23 @@ const EVENT_MSG = "event: %EVENT\n";
 /** Token replaced within {@link EVENT_MSG}. */
 const EVENT_TOKEN = "%EVENT";
 
-/** SSE `data:` field template terminated by a blank line. */
-const DATA_MSG = "data: %DATA\n\n";
+/** SSE `data:` field template (one line, no terminator). */
+const DATA_MSG = "data: %DATA";
 
 /** Token replaced within {@link DATA_MSG}. */
 const DATA_TOKEN = "%DATA";
+
+/** Line terminator for SSE fields. */
+const LF = "\n";
+
+/** Blank line terminating an SSE event (follows the last data field's LF). */
+const EVENT_END = "\n";
+
+/** Regex matching CR, LF, and CRLF line boundaries. */
+const LINE_BREAK = /\r\n|\r|\n/;
+
+/** Regex matching CR and LF characters for stripping. */
+const CR_LF = /[\r\n]/g;
 
 /** The `string` primitive type name. */
 const STRING = "string";
@@ -167,24 +182,34 @@ class EventSource extends EventEmitter {
 	/**
 	 * Transmits a message to the client as an SSE frame.
 	 *
+	 * Data is split on line boundaries and emitted as one `data:` field per
+	 * line per the SSE specification. CR/LF characters are stripped from
+	 * event names and ids are coerced to integers, so caller-supplied values
+	 * cannot inject or forge stream fields. Token substitution uses replacer
+	 * functions so `$`-patterns in payloads pass through verbatim.
+	 *
 	 * @private
 	 * @param {import("node:http").ServerResponse} res HTTP server response
-	 * @param {{data: unknown, event?: string}} arg Message payload
-	 * @param {number} id Message ID
+	 * @param {{data: unknown, event?: string, id?: unknown}} arg Message payload
+	 * @param {number} id Fallback message ID from the internal counter
 	 */
 	#transmit(res, arg, id) {
-		res.write(ID_MSG.replace(ID_TOKEN, id));
+		const msgId = Number.isInteger(arg.id) ? arg.id : id;
+
+		res.write(ID_MSG.replace(ID_TOKEN, () => msgId));
 
 		if (arg.event !== void 0) {
-			res.write(EVENT_MSG.replace(EVENT_TOKEN, arg.event));
+			const event = String(arg.event).replace(CR_LF, EMPTY);
+			res.write(EVENT_MSG.replace(EVENT_TOKEN, () => event));
 		}
 
-		res.write(
-			DATA_MSG.replace(
-				DATA_TOKEN,
-				typeof arg.data === OBJECT ? JSON.stringify(arg.data) : arg.data,
-			),
-		);
+		const data = typeof arg.data === OBJECT ? JSON.stringify(arg.data) : String(arg.data);
+
+		for (const line of data.split(LINE_BREAK)) {
+			res.write(DATA_MSG.replace(DATA_TOKEN, () => line) + LF);
+		}
+
+		res.write(EVENT_END);
 	}
 
 	/**
