@@ -78,7 +78,7 @@ export class EventSource extends EventEmitter {
 	 */
 	constructor(config, ...args) {
 		const str = typeof config === STRING,
-			obj = !str && config !== void 0 && config instanceof Object;
+			obj = !str && typeof config === OBJECT && config !== null;
 
 		super();
 		this.heartbeat = {
