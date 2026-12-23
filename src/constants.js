@@ -85,6 +85,12 @@ export const CONNECTION = "connection";
 /** HTTP keep-alive connection value. */
 export const KEEP_ALIVE = "keep-alive";
 
+/** HTTP `x-accel-buffering` header name. */
+export const X_ACCEL_BUFFERING = "x-accel-buffering";
+
+/** Value disabling reverse-proxy buffering for SSE responses. */
+export const NO = "no";
+
 /** The `close` event name. */
 export const CLOSE = "close";
 

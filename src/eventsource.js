@@ -25,12 +25,14 @@ import {
 	LINE_BREAK,
 	MAX_LISTENERS,
 	MESSAGE,
+	NO,
 	NO_STORE_MAX_AGE_0,
 	NUMBER,
 	OBJECT,
 	PING,
 	STRING,
 	TEXT_EVENT_STREAM,
+	X_ACCEL_BUFFERING,
 } from "./constants.js";
 
 /**
@@ -153,6 +155,7 @@ export class EventSource extends EventEmitter {
 			res.statusCode = INT_200;
 			res.setHeader(CONTENT_TYPE, TEXT_EVENT_STREAM);
 			res.setHeader(CACHE_CONTROL, NO_STORE_MAX_AGE_0);
+			res.setHeader(X_ACCEL_BUFFERING, NO);
 			// `connection` is a forbidden header in HTTP/2 and throws
 			// ERR_HTTP2_INVALID_HEADER_VALUE, so only set it for HTTP/1.x.
 			if (res.httpVersionMajor < INT_2) {
