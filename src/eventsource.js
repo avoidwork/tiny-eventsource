@@ -32,6 +32,8 @@ import {
 	NUMBER,
 	OBJECT,
 	PING,
+	RETRY_MSG,
+	RETRY_TOKEN,
 	STRING,
 	TEXT_EVENT_STREAM,
 	X_ACCEL_BUFFERING,
@@ -91,6 +93,7 @@ export class EventSource extends EventEmitter {
 			ms: obj && typeof config.ms === NUMBER ? config.ms : INT_0,
 			msg: obj && typeof config.msg === STRING ? config.msg : PING,
 		};
+		this.retry = obj && typeof config.retry === NUMBER ? config.retry : void 0;
 		this.initial = str ? [config, ...args] : [...args];
 		this.#heartbeatTimeout = null;
 		this.#stopped = false;
@@ -243,7 +246,8 @@ export class EventSource extends EventEmitter {
 		}
 
 		const msgId = arg.id !== void 0 ? String(arg.id).replace(CR_LF, EMPTY) : id;
-		let frame = ID_MSG.replace(ID_TOKEN, () => msgId);
+		let frame = this.retry !== void 0 ? RETRY_MSG.replace(RETRY_TOKEN, () => this.retry) : EMPTY;
+		frame += ID_MSG.replace(ID_TOKEN, () => msgId);
 
 		if (arg.event !== void 0) {
 			const event = String(arg.event).replace(CR_LF, EMPTY);
