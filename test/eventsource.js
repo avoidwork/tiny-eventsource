@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import vm from "node:vm";
 import { eventsource } from "../src/eventsource.js";
 
 const mockRequest = {
@@ -975,4 +976,37 @@ test("intermittently throwing data listener keeps the heartbeat rescheduling", a
 	assert.ok(healthyCount >= 1, "Healthy listener should receive pings after an intermittent throw");
 	es.stop();
 	es.removeAllListeners("data");
+});
+
+test("cross-realm config object is accepted", function () {
+	const config = vm.runInNewContext("({ event: 'custom', ms: 500, msg: 'hello' })");
+	const es = eventsource(config);
+	assert.equal(es.heartbeat.event, "custom", "Should apply cross-realm event");
+	assert.equal(es.heartbeat.ms, 500, "Should apply cross-realm ms");
+	assert.equal(es.heartbeat.msg, "hello", "Should apply cross-realm msg");
+});
+
+test("null-prototype config object is accepted", function () {
+	const config = Object.create(null);
+	config.event = "custom";
+	config.ms = 500;
+	config.msg = "hello";
+	const es = eventsource(config);
+	assert.equal(es.heartbeat.event, "custom", "Should apply null-prototype event");
+	assert.equal(es.heartbeat.ms, 500, "Should apply null-prototype ms");
+	assert.equal(es.heartbeat.msg, "hello", "Should apply null-prototype msg");
+});
+
+test("null config uses defaults", function () {
+	const es = eventsource(null);
+	assert.equal(es.heartbeat.event, "message", "Should use default event");
+	assert.equal(es.heartbeat.ms, 0, "Should use default ms");
+	assert.equal(es.heartbeat.msg, "ping", "Should use default msg");
+});
+
+test("array config uses defaults", function () {
+	const es = eventsource(["a", "b"]);
+	assert.equal(es.heartbeat.event, "message", "Should use default event");
+	assert.equal(es.heartbeat.ms, 0, "Should use default ms");
+	assert.equal(es.heartbeat.msg, "ping", "Should use default msg");
 });
