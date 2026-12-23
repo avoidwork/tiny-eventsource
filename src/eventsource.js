@@ -3,6 +3,8 @@ import {
 	BACKPRESSURE_QUEUE_MAX,
 	CACHE_CONTROL,
 	CLOSE,
+	COMMENT_MSG,
+	COMMENT_TOKEN,
 	CONNECTION,
 	CONTENT_TYPE,
 	CR_LF,
@@ -69,6 +71,9 @@ export class EventSource extends EventEmitter {
 	/** @type {{target: object, fn: Function}|null} The active response drain handler. */
 	#drainFn = null;
 
+	/** @type {import("node:http").ServerResponse|null} The active response, used by the heartbeat. */
+	#res = null;
+
 	/**
 	 * Creates an EventSource instance with optional messages to be transmitted
 	 * on successful connection.
@@ -96,6 +101,7 @@ export class EventSource extends EventEmitter {
 		this.#backpressured = false;
 		this.#pending = [];
 		this.#drainFn = null;
+		this.#res = null;
 		this.setMaxListeners(MAX_LISTENERS);
 	}
 
@@ -152,6 +158,7 @@ export class EventSource extends EventEmitter {
 		}
 
 		if (res !== void 0) {
+			this.#res = res;
 			res.statusCode = INT_200;
 			res.setHeader(CONTENT_TYPE, TEXT_EVENT_STREAM);
 			res.setHeader(CACHE_CONTROL, NO_STORE_MAX_AGE_0);
@@ -197,17 +204,13 @@ export class EventSource extends EventEmitter {
 				this.#heartbeatTimeout = null;
 				return;
 			}
-			if (this.listenerCount(DATA) > 0) {
-				const arg = { data: this.heartbeat.msg, event: this.heartbeat.event, id: undefined };
-				for (const listener of this.listeners(DATA)) {
-					try {
-						listener.call(this, arg);
-					} catch {
-						// A throwing `data` listener must not escape the timer
-						// callback, crash the process, or prevent other
-						// listeners from receiving the ping. The interval
-						// keeps rescheduling.
-					}
+			if (this.listenerCount(DATA) > 0 && this.#res !== null) {
+				const frame = COMMENT_MSG.replace(COMMENT_TOKEN, () => this.heartbeat.msg) + EVENT_END;
+				try {
+					this.#res.write(frame);
+				} catch {
+					// A write failure must not escape the timer callback or
+					// crash the process. The interval keeps rescheduling.
 				}
 			}
 		}, this.heartbeat.ms);
