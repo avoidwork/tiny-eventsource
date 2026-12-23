@@ -4,6 +4,7 @@ export interface EventSourceConfig {
     event?: string;
     ms?: number;
     msg?: string;
+    retry?: number;
 }
 
 type NodeHttp = import('node:http');
@@ -19,6 +20,7 @@ export declare class EventSource extends EventEmitter {
         ms: number;
         msg: string;
     };
+    retry?: number;
     initial: EventSourceArg[];
     init(req: IncomingMessage | undefined, res: ServerResponse | undefined): this;
     send(data: unknown, event?: string, id?: number): this;
