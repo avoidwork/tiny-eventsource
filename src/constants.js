@@ -22,11 +22,23 @@ export const EVENT_MSG = "event: %EVENT\n";
 /** Token replaced within {@link EVENT_MSG}. */
 export const EVENT_TOKEN = "%EVENT";
 
-/** SSE `data:` field template terminated by a blank line. */
-export const DATA_MSG = "data: %DATA\n\n";
+/** SSE `data:` field template (one line, no terminator). */
+export const DATA_MSG = "data: %DATA";
 
 /** Token replaced within {@link DATA_MSG}. */
 export const DATA_TOKEN = "%DATA";
+
+/** Line terminator for SSE fields. */
+export const LF = "\n";
+
+/** Blank line terminating an SSE event (follows the last data field's LF). */
+export const EVENT_END = "\n";
+
+/** Regex matching CR, LF, and CRLF line boundaries. */
+export const LINE_BREAK = /\r\n|\r|\n/;
+
+/** Regex matching CR and LF characters for stripping. */
+export const CR_LF = /[\r\n]/g;
 
 /** The `string` primitive type name. */
 export const STRING = "string";

@@ -18,6 +18,7 @@ const mockRequest = {
 const mockResponse = {
 	statusCode: 0,
 	headers: {},
+	on: () => void 0,
 	setHeader: (key, value) => {
 		mockResponse.headers[key] = value;
 	},
@@ -129,12 +130,192 @@ test("repeated stop() calls are safe", function () {
 	});
 });
 
+test("multi-line data is emitted as one data field per line", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("line1\nline2");
+
+	const frame = chunks.join("");
+	assert.equal(frame, "id: 0\ndata: line1\ndata: line2\n\n", "Should emit one data field per line");
+});
+
+test("payload with newlines cannot forge SSE frames", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("hello\n\nretry: 0\n\ndata: injected");
+
+	const frame = chunks.join("");
+	// The injected content must appear only as data: field content
+	assert.ok(!frame.includes("\nretry:"), "Should not inject a retry field");
+	assert.ok(!frame.includes("\nevent:"), "Should not inject an event field");
+	assert.equal(
+		frame,
+		"id: 0\ndata: hello\ndata: \ndata: retry: 0\ndata: \ndata: data: injected\n\n",
+		"Injected content should be confined to data fields",
+	);
+});
+
+test("event names with CR/LF cannot inject fields", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("payload", "evil\nretry: 99999\nevent: forged");
+
+	const frame = chunks.join("");
+	assert.ok(!frame.includes("\nretry:"), "Should not inject a retry field from the event name");
+	assert.ok(
+		frame.includes("event: evilretry: 99999event: forged"),
+		"CR/LF should be stripped from the event name",
+	);
+});
+
+test("dollar patterns in payloads pass through verbatim", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("price $& $$ $` $'");
+
+	const frame = chunks.join("");
+	assert.ok(
+		frame.includes("data: price $& $$ $` $'"),
+		"Dollar patterns should pass through verbatim",
+	);
+});
+
+test("send after response end is a no-op", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		writableEnded: true,
+		on: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+
+	assert.doesNotThrow(() => es.send("hello"), "Send after end should not throw");
+	assert.equal(chunks.length, 0, "Should not write to an ended response");
+});
+
+test("send to a destroyed response is a no-op", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		destroyed: true,
+		on: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+
+	assert.doesNotThrow(() => es.send("hello"), "Send to destroyed response should not throw");
+	assert.equal(chunks.length, 0, "Should not write to a destroyed response");
+});
+
+test("write failure stops heartbeat and emits close", async function () {
+	const es = eventsource({ ms: 100 });
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => {
+			throw new Error("write failed");
+		},
+	};
+	let closed = false;
+	es.on("close", () => {
+		closed = true;
+	});
+	es.init(void 0, res);
+
+	assert.doesNotThrow(() => es.send("hello"), "Write failure should not throw");
+	assert.ok(closed, "close should be emitted on write failure");
+});
+
+test("res close event triggers cleanup", async function () {
+	const ms = 100;
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource({ ms }, "Hello World!");
+	let closed = false;
+	es.on("close", () => {
+		closed = true;
+	});
+	es.init(void 0, res);
+
+	res.handlers.close();
+	assert.ok(closed, "close should be emitted when the response closes");
+	assert.equal(es.listenerCount("data"), 0, "transmit listener should be removed");
+});
+
 test("circular reference payload does not throw", async function () {
 	const es = eventsource();
 	const chunks = [];
 	const res = {
 		statusCode: 0,
 		headers: {},
+		on: () => void 0,
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
@@ -154,6 +335,7 @@ test("BigInt payload does not throw", async function () {
 	const res = {
 		statusCode: 0,
 		headers: {},
+		on: () => void 0,
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
@@ -171,6 +353,7 @@ test("throwing toJSON payload does not throw", async function () {
 	const res = {
 		statusCode: 0,
 		headers: {},
+		on: () => void 0,
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
@@ -203,6 +386,7 @@ test("CLOSE event stops heartbeat — no ping after disconnect", async function 
 	const res = {
 		statusCode: 0,
 		headers: {},
+		on: () => void 0,
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
