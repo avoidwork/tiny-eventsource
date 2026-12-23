@@ -39,6 +39,9 @@ export class EventSource extends EventEmitter {
 	/** @type {NodeJS.Timeout|null} */
 	#heartbeatTimeout = null;
 
+	/** @type {boolean} Guards the heartbeat interval against mid-tick resurrection. */
+	#stopped = false;
+
 	/** @type {number} Monotonic message-id counter, preserved across re-inits. */
 	#id = INT_NEG_1;
 
@@ -70,6 +73,7 @@ export class EventSource extends EventEmitter {
 		};
 		this.initial = str ? [config, ...args] : [...args];
 		this.#heartbeatTimeout = null;
+		this.#stopped = false;
 		this.#id = INT_NEG_1;
 		this.#transmitFn = null;
 		this.#reqClose = null;
@@ -136,6 +140,7 @@ export class EventSource extends EventEmitter {
 		this.initial.forEach((i) => this.send(i));
 
 		if (this.heartbeat.ms > INT_0) {
+			this.#stopped = false;
 			this.#startHeartbeat();
 		}
 
@@ -148,13 +153,14 @@ export class EventSource extends EventEmitter {
 	 * @private
 	 */
 	#startHeartbeat() {
-		this.#heartbeatTimeout = setTimeout(() => {
+		this.#heartbeatTimeout = setInterval(() => {
+			if (this.#stopped === true) {
+				clearInterval(this.#heartbeatTimeout);
+				this.#heartbeatTimeout = null;
+				return;
+			}
 			if (this.listenerCount(DATA) > 0) {
 				this.send(this.heartbeat.msg, this.heartbeat.event);
-			}
-			if (this.heartbeat.ms > INT_0) {
-				this.#heartbeatTimeout = null;
-				this.#startHeartbeat();
 			}
 		}, this.heartbeat.ms);
 	}
@@ -246,8 +252,9 @@ export class EventSource extends EventEmitter {
 	 * @returns {this} The EventSource instance
 	 */
 	stop() {
+		this.#stopped = true;
 		if (this.#heartbeatTimeout !== null) {
-			clearTimeout(this.#heartbeatTimeout);
+			clearInterval(this.#heartbeatTimeout);
 			this.#heartbeatTimeout = null;
 		}
 
