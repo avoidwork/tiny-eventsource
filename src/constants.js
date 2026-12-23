@@ -90,3 +90,6 @@ export const DRAIN = "drain";
 
 /** Maximum number of pending frames buffered under backpressure before the stream terminates. */
 export const BACKPRESSURE_QUEUE_MAX = 10;
+
+/** Finite cap on the number of listeners before Node emits a MaxListenersExceededWarning. */
+export const MAX_LISTENERS = 20;

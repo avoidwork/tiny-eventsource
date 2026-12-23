@@ -48,6 +48,53 @@ test("accurate listener count", function () {
 	es.off("data", fn);
 });
 
+test("finite listener cap emits MaxListenersExceededWarning on overflow", async function () {
+	const es = eventsource();
+	const warnings = [];
+	const onWarning = (warning) => {
+		warnings.push(warning);
+	};
+	process.on("warning", onWarning);
+
+	try {
+		// Exceed the finite cap (MAX_LISTENERS = 20) to trigger the warning.
+		for (let i = 0; i < 25; i++) {
+			es.on("data", () => void 0);
+		}
+		// The warning is emitted asynchronously via process.emitWarning.
+		await delay(10);
+		assert.ok(
+			warnings.some((w) => w.name === "MaxListenersExceededWarning"),
+			"Should emit a MaxListenersExceededWarning when the cap is exceeded",
+		);
+	} finally {
+		process.off("warning", onWarning);
+		es.removeAllListeners("data");
+	}
+});
+
+test("finite listener cap does not warn on normal usage", function () {
+	const es = eventsource();
+	const warnings = [];
+	const onWarning = (warning) => {
+		warnings.push(warning);
+	};
+	process.on("warning", onWarning);
+
+	try {
+		es.on("data", () => void 0);
+		es.on("data", () => void 0);
+		assert.equal(
+			warnings.some((w) => w.name === "MaxListenersExceededWarning"),
+			false,
+			"Should not warn for a small number of listeners",
+		);
+	} finally {
+		process.off("warning", onWarning);
+		es.removeAllListeners("data");
+	}
+});
+
 test("heartbeat interval fires", async function () {
 	const ms = 250;
 	const es = eventsource({ ms }, "Hello World!");
