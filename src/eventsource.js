@@ -39,6 +39,9 @@ export class EventSource extends EventEmitter {
 	/** @type {NodeJS.Timeout|null} */
 	#heartbeatTimeout = null;
 
+	/** @type {boolean} */
+	#stopped = false;
+
 	/**
 	 * Creates an EventSource instance with optional messages to be transmitted
 	 * on successful connection.
@@ -108,17 +111,19 @@ export class EventSource extends EventEmitter {
 
 	/**
 	 * Starts the heartbeat interval, sending a ping when listeners are present.
+	 * The interval is a single `setInterval` guarded by the `#stopped` flag,
+	 * so `stop()` is final even when called from within a tick.
 	 *
 	 * @private
 	 */
 	#startHeartbeat() {
-		this.#heartbeatTimeout = setTimeout(() => {
+		this.#heartbeatTimeout = setInterval(() => {
+			if (this.#stopped === true) {
+				return;
+			}
+
 			if (this.listenerCount(DATA) > 0) {
 				this.send(this.heartbeat.msg, this.heartbeat.event);
-			}
-			if (this.heartbeat.ms > INT_0) {
-				this.#heartbeatTimeout = null;
-				this.#startHeartbeat();
 			}
 		}, this.heartbeat.ms);
 	}
@@ -205,13 +210,17 @@ export class EventSource extends EventEmitter {
 	}
 
 	/**
-	 * Stops the heartbeat interval if one is active.
+	 * Stops the heartbeat interval permanently. Once stopped, no further
+	 * ticks are scheduled — including when called from within a heartbeat
+	 * tick.
 	 *
 	 * @returns {this} The EventSource instance
 	 */
 	stop() {
+		this.#stopped = true;
+
 		if (this.#heartbeatTimeout !== null) {
-			clearTimeout(this.#heartbeatTimeout);
+			clearInterval(this.#heartbeatTimeout);
 			this.#heartbeatTimeout = null;
 		}
 

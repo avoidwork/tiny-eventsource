@@ -405,3 +405,50 @@ test("CLOSE event stops heartbeat — no ping after disconnect", async function 
 	assert.equal(pingCount, pingCount, "Should not receive more pings after disconnect");
 	es.removeAllListeners("data");
 });
+test("stop() during a heartbeat tick is final", async function () {
+	const ms = 100;
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource({ ms });
+	let pingCount = 0;
+
+	es.on("data", () => {
+		pingCount++;
+		es.stop();
+	});
+
+	es.init(void 0, res);
+	await delay(ms * 3);
+
+	const countAfterStop = pingCount;
+	await delay(ms * 3);
+	assert.equal(pingCount, countAfterStop, "No further pings after stop() during a tick");
+});
+
+test("no timer remains active after stop()", async function () {
+	const ms = 50;
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource({ ms });
+	es.init(void 0, res);
+	es.stop();
+
+	const before = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+	await delay(ms * 3);
+	const after = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+	assert.ok(after <= before, "No new timers should be armed after stop()");
+});
