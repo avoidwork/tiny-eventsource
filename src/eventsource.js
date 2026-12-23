@@ -134,7 +134,10 @@ export class EventSource extends EventEmitter {
 	 *
 	 * Writes to ended or destroyed responses are skipped; write failures
 	 * stop the heartbeat and emit `close` instead of propagating as
-	 * uncaught exceptions.
+	 * uncaught exceptions. Serialization failures (circular references,
+	 * BigInt, throwing `toJSON`) fall back to `String(data)`, so no
+	 * exception escapes the emit chain — including when transmission is
+	 * triggered by the heartbeat timer.
 	 *
 	 * @private
 	 * @param {import("node:http").ServerResponse} res HTTP server response
@@ -156,9 +159,7 @@ export class EventSource extends EventEmitter {
 				res.write(EVENT_MSG.replace(EVENT_TOKEN, () => event));
 			}
 
-			const data = typeof arg.data === OBJECT ? JSON.stringify(arg.data) : String(arg.data);
-
-			for (const line of data.split(LINE_BREAK)) {
+			for (const line of this.#serialize(arg.data).split(LINE_BREAK)) {
 				res.write(DATA_MSG.replace(DATA_TOKEN, () => line) + LF);
 			}
 
@@ -166,6 +167,26 @@ export class EventSource extends EventEmitter {
 		} catch {
 			this.stop();
 			this.emit(CLOSE);
+		}
+	}
+
+	/**
+	 * Serializes message data for transmission, falling back to a string
+	 * representation when JSON serialization fails.
+	 *
+	 * @private
+	 * @param {unknown} data Message data
+	 * @returns {string} The serialized payload
+	 */
+	#serialize(data) {
+		if (typeof data !== OBJECT) {
+			return String(data);
+		}
+
+		try {
+			return JSON.stringify(data);
+		} catch {
+			return String(data);
 		}
 	}
 
