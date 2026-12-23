@@ -91,7 +91,7 @@ test("send custom events", async function () {
 });
 
 test("stop() cancels active heartbeat", async function () {
-	const ms = 300;
+	const ms = 50;
 	const es = eventsource({ ms }, "Hello World!");
 	es.init(mockRequest, mockResponse);
 	let pingCount = 0;
@@ -100,11 +100,11 @@ test("stop() cancels active heartbeat", async function () {
 		pingCount++;
 	});
 
-	await delay(ms + 10);
-	assert.equal(pingCount, 1, "Should have received one ping before stop()");
+	await delay(ms * 2 + 20);
+	assert.equal(pingCount, 2, "Should have received two pings before stop()");
 	es.stop();
-	await delay(ms * 2 + 100);
-	assert.equal(pingCount, 1, "Should still have only one ping after stop()");
+	await delay(ms * 3 + 50);
+	assert.equal(pingCount, 2, "Should still have only two pings after stop()");
 	es.removeAllListeners("data");
 });
 
@@ -369,7 +369,7 @@ test("throwing toJSON payload does not throw", async function () {
 });
 
 test("CLOSE event stops heartbeat — no ping after disconnect", async function () {
-	const ms = 250;
+	const ms = 50;
 	const req = {
 		handlers: {},
 		on: (arg, fn) => {
@@ -398,11 +398,13 @@ test("CLOSE event stops heartbeat — no ping after disconnect", async function 
 		pingCount++;
 	});
 
-	await delay(ms + 10);
+	await delay(ms * 2 + 20);
 	assert.ok(pingCount >= 1, "Should have received at least one ping");
+	const countAtClose = pingCount;
+
 	req.handlers.close();
-	await delay(ms + 100);
-	assert.equal(pingCount, pingCount, "Should not receive more pings after disconnect");
+	await delay(ms * 3 + 50);
+	assert.equal(pingCount, countAtClose, "Should not receive more pings after disconnect");
 	es.removeAllListeners("data");
 });
 test("stop() during a heartbeat tick is final", async function () {
