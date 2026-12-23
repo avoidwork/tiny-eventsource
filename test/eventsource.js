@@ -1068,3 +1068,72 @@ test("empty string data writes an empty data field", function () {
 	const frame = chunks.join("");
 	assert.equal(frame, "id: 0\ndata: \n\n", "Should write an empty data field");
 });
+
+test("send() honors an explicit id parameter", function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("payload", "event", 42);
+
+	const frame = chunks.join("");
+	assert.equal(
+		frame,
+		"id: 42\nevent: event\ndata: payload\n\n",
+		"Should use the explicit id in the frame",
+	);
+});
+
+test("send() falls back to the internal counter when id is omitted", function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("payload");
+
+	const frame = chunks.join("");
+	assert.equal(
+		frame,
+		"id: 0\ndata: payload\n\n",
+		"Should use the internal counter when id is omitted",
+	);
+});
+
+test("send() falls back to the internal counter for a non-integer id", function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("payload", "event", "not-an-int");
+
+	const frame = chunks.join("");
+	assert.equal(
+		frame,
+		"id: 0\nevent: event\ndata: payload\n\n",
+		"Should use the internal counter for a non-integer id",
+	);
+});
