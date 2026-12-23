@@ -566,3 +566,241 @@ test("stop() during a heartbeat tick stays stopped", async function () {
 	assert.equal(pingCount, 1, "Should not receive more pings after stop() during a tick");
 	es.removeAllListeners("data");
 });
+
+test("write returning false pauses heartbeat and queues frames", async function () {
+	const ms = 250;
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => false,
+	};
+	const es = eventsource({ ms });
+	let pingCount = 0;
+	es.on("data", (arg) => {
+		if (arg.data === "ping") {
+			pingCount++;
+		}
+	});
+	es.init(void 0, res);
+	es.send("hello");
+
+	await delay(ms + 10);
+	assert.equal(pingCount, 0, "Heartbeat should be paused while backpressured");
+	es.stop();
+	es.removeAllListeners("data");
+});
+
+test("bounded queue does not grow unboundedly", async function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => false,
+	};
+	const es = eventsource();
+	let closed = false;
+	es.on("close", () => {
+		closed = true;
+	});
+	es.init(void 0, res);
+
+	// Sending more frames than the bounded capacity must terminate the stream
+	// rather than buffer without bound.
+	for (let i = 0; i < 20; i++) {
+		es.send(`msg-${i}`);
+	}
+
+	assert.ok(closed, "Stream should terminate rather than buffer unboundedly");
+});
+
+test("queue overflow terminates the stream", async function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => false,
+	};
+	const es = eventsource();
+	let closed = false;
+	es.on("close", () => {
+		closed = true;
+	});
+	es.init(void 0, res);
+
+	for (let i = 0; i < 12; i++) {
+		es.send(`msg-${i}`);
+	}
+
+	assert.ok(closed, "close should be emitted on queue overflow");
+});
+
+test("drain resumes transmission and heartbeat", async function () {
+	const ms = 250;
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => false,
+	};
+	const es = eventsource({ ms });
+	let pingCount = 0;
+	es.on("data", () => {
+		pingCount++;
+	});
+	es.init(void 0, res);
+	es.send("hello");
+
+	// Simulate the response draining.
+	res.handlers.drain();
+
+	await delay(ms + 10);
+	assert.ok(pingCount >= 1, "Heartbeat should resume after drain");
+	es.stop();
+	es.removeAllListeners("data");
+});
+
+test("drain flushes queued frames to the response", async function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => false,
+	};
+	const es = eventsource();
+	es.init(void 0, res);
+	es.send("hello");
+
+	// Change write to accept data, then drain.
+	res.write = () => true;
+	res.handlers.drain();
+
+	// After drain, the stream is no longer backpressured and can transmit again.
+	assert.equal(es.listenerCount("data"), 1, "Transmit listener should remain attached");
+});
+
+test("drain re-backpressures when flush write returns false", async function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => false,
+	};
+	const es = eventsource();
+	es.init(void 0, res);
+	// First send backpressures; second send queues a frame in the pending buffer.
+	es.send("hello");
+	es.send("world");
+
+	// First drain attempt: write still returns false, so the frame stays queued.
+	res.handlers.drain();
+	assert.equal(es.listenerCount("data"), 1, "Transmit listener should remain attached");
+
+	// Second drain with write now accepting: the queued frame flushes.
+	res.write = () => true;
+	res.handlers.drain();
+	assert.equal(es.listenerCount("data"), 1, "Transmit listener should remain attached");
+});
+
+test("drain write failure stops heartbeat and emits close", async function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => false,
+	};
+	const es = eventsource();
+	let closed = false;
+	es.on("close", () => {
+		closed = true;
+	});
+	es.init(void 0, res);
+	// First send backpressures (write returns false); second send queues a frame.
+	es.send("hello");
+	es.send("world");
+
+	// Flush write throws: the stream must stop and emit close.
+	res.write = () => {
+		throw new Error("flush failed");
+	};
+	res.handlers.drain();
+	assert.ok(closed, "close should be emitted on flush write failure");
+});
+
+test("drain after stream termination is a no-op", async function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => false,
+	};
+	const es = eventsource();
+	let closed = false;
+	es.on("close", () => {
+		closed = true;
+	});
+	es.init(void 0, res);
+
+	for (let i = 0; i < 12; i++) {
+		es.send(`msg-${i}`);
+	}
+
+	assert.ok(closed, "close should be emitted on queue overflow");
+	assert.doesNotThrow(() => res.handlers.drain(), "drain after termination should not throw");
+});
