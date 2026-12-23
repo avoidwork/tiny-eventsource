@@ -1,6 +1,6 @@
 # Tiny EventSource
 
-Tiny EventSource simplifies server-sent events (SSE) for API servers. An EventEmitter-based abstraction over the [EventSource API](https://developer.mozilla.org/en-US/docs/Web/API/EventSource) for streaming events to HTTP clients.
+Tiny EventSource is a spec-compliant, EventEmitter-based abstraction over the [EventSource API](https://developer.mozilla.org/en-US/docs/Web/API/EventSource) for streaming server-sent events to HTTP clients — with keep-alive, backpressure, and injection hardening handled for you.
 
 [![npm version](https://img.shields.io/npm/v/tiny-eventsource.svg)](https://www.npmjs.com/package/tiny-eventsource)
 [![Build](https://github.com/avoidwork/tiny-eventsource/actions/workflows/ci.yml/badge.svg)](https://github.com/avoidwork/tiny-eventsource/actions)
