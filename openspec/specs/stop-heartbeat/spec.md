@@ -1,4 +1,10 @@
-## ADDED Requirements
+# stop-heartbeat Specification
+
+## Purpose
+
+Defines the externally observable behavior of stopping the heartbeat: the `stop()` method must cancel any pending heartbeat timeout, remain effective even when invoked synchronously from within a heartbeat tick, and leave no active timer behind.
+
+## Requirements
 
 ### Requirement: EventSource SHALL have a stop() method that cancels the heartbeat timeout
 
