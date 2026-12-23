@@ -22,6 +22,7 @@ import {
 	KEEP_ALIVE,
 	LF,
 	LINE_BREAK,
+	MAX_LISTENERS,
 	MESSAGE,
 	NO_STORE_MAX_AGE_0,
 	NUMBER,
@@ -92,7 +93,7 @@ export class EventSource extends EventEmitter {
 		this.#backpressured = false;
 		this.#pending = [];
 		this.#drainFn = null;
-		this.setMaxListeners(INT_0);
+		this.setMaxListeners(MAX_LISTENERS);
 	}
 
 	/**
