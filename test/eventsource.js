@@ -179,6 +179,27 @@ test("init() sets connection header on HTTP/1.x responses", function () {
 	);
 });
 
+test("init() sets the x-accel-buffering header", function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		httpVersionMajor: 1,
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource();
+	es.init(void 0, res);
+	assert.equal(
+		res.headers["x-accel-buffering"],
+		"no",
+		"Should set the x-accel-buffering header to 'no'",
+	);
+});
+
 test("stop() cancels active heartbeat", async function () {
 	const ms = 300;
 	const es = eventsource({ ms }, "Hello World!");
