@@ -157,6 +157,11 @@ class EventSource extends node_events.EventEmitter {
 			res.setHeader(CACHE_CONTROL, NO_STORE_MAX_AGE_0);
 			res.setHeader(CONNECTION, KEEP_ALIVE);
 			this.on(DATA, fn);
+			res.on(CLOSE, () => {
+				this.off(DATA, fn);
+				this.stop();
+				this.emit(CLOSE);
+			});
 		}
 
 		this.initial.forEach((i) => this.send(i));
@@ -194,28 +199,62 @@ class EventSource extends node_events.EventEmitter {
 	 * cannot inject or forge stream fields. Token substitution uses replacer
 	 * functions so `$`-patterns in payloads pass through verbatim.
 	 *
+	 * Writes to ended or destroyed responses are skipped; write failures
+	 * stop the heartbeat and emit `close` instead of propagating as
+	 * uncaught exceptions. Serialization failures (circular references,
+	 * BigInt, throwing `toJSON`) fall back to `String(data)`, so no
+	 * exception escapes the emit chain — including when transmission is
+	 * triggered by the heartbeat timer.
+	 *
 	 * @private
 	 * @param {import("node:http").ServerResponse} res HTTP server response
 	 * @param {{data: unknown, event?: string, id?: unknown}} arg Message payload
 	 * @param {number} id Fallback message ID from the internal counter
 	 */
 	#transmit(res, arg, id) {
+		if (res.writableEnded === true || res.destroyed === true) {
+			return;
+		}
+
 		const msgId = Number.isInteger(arg.id) ? arg.id : id;
 
-		res.write(ID_MSG.replace(ID_TOKEN, () => msgId));
+		try {
+			res.write(ID_MSG.replace(ID_TOKEN, () => msgId));
 
-		if (arg.event !== void 0) {
-			const event = String(arg.event).replace(CR_LF, EMPTY);
-			res.write(EVENT_MSG.replace(EVENT_TOKEN, () => event));
+			if (arg.event !== void 0) {
+				const event = String(arg.event).replace(CR_LF, EMPTY);
+				res.write(EVENT_MSG.replace(EVENT_TOKEN, () => event));
+			}
+
+			for (const line of this.#serialize(arg.data).split(LINE_BREAK)) {
+				res.write(DATA_MSG.replace(DATA_TOKEN, () => line) + LF);
+			}
+
+			res.write(EVENT_END);
+		} catch {
+			this.stop();
+			this.emit(CLOSE);
+		}
+	}
+
+	/**
+	 * Serializes message data for transmission, falling back to a string
+	 * representation when JSON serialization fails.
+	 *
+	 * @private
+	 * @param {unknown} data Message data
+	 * @returns {string} The serialized payload
+	 */
+	#serialize(data) {
+		if (typeof data !== OBJECT) {
+			return String(data);
 		}
 
-		const data = typeof arg.data === OBJECT ? JSON.stringify(arg.data) : String(arg.data);
-
-		for (const line of data.split(LINE_BREAK)) {
-			res.write(DATA_MSG.replace(DATA_TOKEN, () => line) + LF);
+		try {
+			return JSON.stringify(data);
+		} catch {
+			return String(data);
 		}
-
-		res.write(EVENT_END);
 	}
 
 	/**
