@@ -1115,7 +1115,7 @@ test("send() falls back to the internal counter when id is omitted", function ()
 	);
 });
 
-test("send() falls back to the internal counter for a non-integer id", function () {
+test("send() honors a non-integer id verbatim", function () {
 	const es = eventsource();
 	const chunks = [];
 	const res = {
@@ -1133,7 +1133,30 @@ test("send() falls back to the internal counter for a non-integer id", function 
 	const frame = chunks.join("");
 	assert.equal(
 		frame,
-		"id: 0\nevent: event\ndata: payload\n\n",
-		"Should use the internal counter for a non-integer id",
+		"id: not-an-int\nevent: event\ndata: payload\n\n",
+		"Should honor a non-integer id verbatim",
+	);
+});
+
+test("send() strips CR/LF from a caller-supplied id", function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("payload", "event", "evil\nretry: 0");
+
+	const frame = chunks.join("");
+	assert.equal(
+		frame,
+		"id: evilretry: 0\nevent: event\ndata: payload\n\n",
+		"Should strip CR/LF from the id field",
 	);
 });

@@ -239,7 +239,7 @@ export class EventSource extends EventEmitter {
 			return;
 		}
 
-		const msgId = Number.isInteger(arg.id) ? arg.id : id;
+		const msgId = arg.id !== void 0 ? String(arg.id).replace(CR_LF, EMPTY) : id;
 		let frame = ID_MSG.replace(ID_TOKEN, () => msgId);
 
 		if (arg.event !== void 0) {
