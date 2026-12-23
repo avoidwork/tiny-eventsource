@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+
 export interface EventSourceConfig {
     event?: string;
     ms?: number;
@@ -10,7 +12,7 @@ type ServerResponse = NodeHttp.ServerResponse<IncomingMessage>;
 type EventSourceArg = string | EventSourceConfig;
 
 export function eventsource(...args: EventSourceArg[]): EventSource;
-export declare class EventSource {
+export declare class EventSource extends EventEmitter {
     constructor(config?: EventSourceConfig | string, ...args: EventSourceArg[]);
     heartbeat: {
         event: string;
@@ -19,8 +21,6 @@ export declare class EventSource {
     };
     initial: EventSourceArg[];
     init(req: IncomingMessage | undefined, res: ServerResponse | undefined): this;
-    listenerCount(event: string): number;
-    emit(event: string, arg?: unknown): boolean;
     send(data: unknown, event?: string, id?: number): this;
-    setMaxListeners(n: number): this;
+    stop(): this;
 }
