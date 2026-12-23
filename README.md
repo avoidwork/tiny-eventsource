@@ -12,21 +12,32 @@ Tiny EventSource simplifies server-sent events (SSE) for API servers. An EventEm
 
 - [Installation](#installation)
 - [Quick-Start](#quick-start)
+- [Features](#features)
 - [Usage](#usage)
 - [API](#api)
   - [Constructor](#constructor)
   - [eventsource()](#eventsource)
-  - [init()](#inits)
-  - [send()](#sendmsg-event-id)
+  - [init()](#initreq-res)
+  - [send()](#senddata-event-id)
   - [listenerCount()](#listenercountevent)
   - [setMaxListeners()](#setmaxlistenersn)
   - [stop()](#stop)
 - [Options](#options)
 - [Events](#events)
   - [close](#close)
+- [Contributing](#contributing)
+- [Changelog](#changelog)
 - [License](#license)
 
 </details>
+
+## Features
+
+- **SSE-compliant framing** — emits `id:`, `event:`, and `data:` fields per the [SSE specification](https://html.spec.whatwg.org/multipage/server-sent-events.html).
+- **Heartbeat** — configurable keep-alive pings to hold connections open.
+- **Backpressure handling** — bounds the pending queue and terminates cleanly when a slow client cannot keep up.
+- **Injection hardening** — sanitizes event names and payloads so caller-supplied values cannot forge stream fields.
+- **Dual ESM/CJS** — ships both `import` and `require` entry points.
 
 ## Installation
 
@@ -40,7 +51,7 @@ npm install tiny-eventsource
 import { eventsource } from "tiny-eventsource";
 
 const stream = eventsource({ ms: 2e4 });
-stream.init(req, res);
+stream.init(req, res); // req/res are the Node HTTP request & response from your handler
 stream.send({ data: "hello" });
 ```
 
@@ -65,7 +76,7 @@ export function stream(req, res) {
 		streams.get(id).init(req, res);
 	} else {
 		res.statusCode = 401;
-		res.writeHead(res.statusCode, { headers: { "cache-control": "no-cache, must re-validate" } });
+		res.writeHead(res.statusCode, { "cache-control": "no-cache, must re-validate" });
 		res.end(STATUS_CODES[res.statusCode]);
 	}
 }
@@ -119,7 +130,7 @@ stream.init(req, res);
 
 **Returns:** `this` (`EventSource`)
 
-### send(msg[, event, id])
+### send(data[, event, id])
 
 Emits a data event that is transmitted to the client.
 
@@ -151,7 +162,7 @@ stream.listenerCount("data");
 
 ### setMaxListeners(n)
 
-Sets the maximum number of listeners for the instance. Pass `0` to disable the limit.
+Sets the maximum number of listeners for the instance. The default cap is `20`; exceeding it emits a `MaxListenersExceededWarning`. Pass `0` to disable the limit.
 
 ```javascript
 stream.setMaxListeners(0);
@@ -192,6 +203,14 @@ stream.on("close", () => {
 	// cleanup
 });
 ```
+
+## Contributing
+
+Contributions are welcome. Please open an issue or pull request against `master`.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 ## License
 
