@@ -214,5 +214,5 @@ See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 ## License
 
-Copyright (c) 2023-2026 Jason Mulligan
+Copyright (c) 2026 Jason Mulligan
 Licensed under the [BSD-3 License](LICENSE)
