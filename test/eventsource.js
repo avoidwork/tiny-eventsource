@@ -231,7 +231,6 @@ test("send after response end is a no-op", async function () {
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
-		on: () => void 0,
 		write: (chunk) => chunks.push(chunk),
 	};
 	es.init(void 0, res);
@@ -251,7 +250,6 @@ test("send to a destroyed response is a no-op", async function () {
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
-		on: () => void 0,
 		write: (chunk) => chunks.push(chunk),
 	};
 	es.init(void 0, res);
