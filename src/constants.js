@@ -84,3 +84,9 @@ export const KEEP_ALIVE = "keep-alive";
 
 /** The `close` event name. */
 export const CLOSE = "close";
+
+/** The `drain` event name. */
+export const DRAIN = "drain";
+
+/** Maximum number of pending frames buffered under backpressure before the stream terminates. */
+export const BACKPRESSURE_QUEUE_MAX = 10;

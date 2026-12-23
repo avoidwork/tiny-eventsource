@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import {
+	BACKPRESSURE_QUEUE_MAX,
 	CACHE_CONTROL,
 	CLOSE,
 	CONNECTION,
@@ -8,6 +9,7 @@ import {
 	DATA,
 	DATA_MSG,
 	DATA_TOKEN,
+	DRAIN,
 	EMPTY,
 	EVENT_END,
 	EVENT_MSG,
@@ -54,6 +56,15 @@ export class EventSource extends EventEmitter {
 	/** @type {{target: object, fn: Function}|null} The active response close handler. */
 	#resClose = null;
 
+	/** @type {boolean} Whether the stream is currently backpressured. */
+	#backpressured = false;
+
+	/** @type {Array<{data: unknown, event?: string, id?: unknown}>} Bounded queue of pending frames. */
+	#pending = [];
+
+	/** @type {{target: object, fn: Function}|null} The active response drain handler. */
+	#drainFn = null;
+
 	/**
 	 * Creates an EventSource instance with optional messages to be transmitted
 	 * on successful connection.
@@ -78,6 +89,9 @@ export class EventSource extends EventEmitter {
 		this.#transmitFn = null;
 		this.#reqClose = null;
 		this.#resClose = null;
+		this.#backpressured = false;
+		this.#pending = [];
+		this.#drainFn = null;
 		this.setMaxListeners(INT_0);
 	}
 
@@ -103,6 +117,10 @@ export class EventSource extends EventEmitter {
 		if (this.#resClose !== null) {
 			this.#resClose.target.off(CLOSE, this.#resClose.fn);
 			this.#resClose = null;
+		}
+		if (this.#drainFn !== null) {
+			this.#drainFn.target.off(DRAIN, this.#drainFn.fn);
+			this.#drainFn = null;
 		}
 		this.stop();
 
@@ -135,6 +153,9 @@ export class EventSource extends EventEmitter {
 			};
 			res.on(CLOSE, close);
 			this.#resClose = { target: res, fn: close };
+			const drain = () => this.#flush(res);
+			res.on(DRAIN, drain);
+			this.#drainFn = { target: res, fn: drain };
 		}
 
 		this.initial.forEach((i) => this.send(i));
@@ -192,23 +213,73 @@ export class EventSource extends EventEmitter {
 		}
 
 		const msgId = Number.isInteger(arg.id) ? arg.id : id;
+		let frame = ID_MSG.replace(ID_TOKEN, () => msgId);
+
+		if (arg.event !== void 0) {
+			const event = String(arg.event).replace(CR_LF, EMPTY);
+			frame += EVENT_MSG.replace(EVENT_TOKEN, () => event);
+		}
+
+		for (const line of this.#serialize(arg.data).split(LINE_BREAK)) {
+			frame += DATA_MSG.replace(DATA_TOKEN, () => line) + LF;
+		}
+
+		frame += EVENT_END;
+
+		if (this.#backpressured === true) {
+			this.#pending.push({ frame });
+			if (this.#pending.length > BACKPRESSURE_QUEUE_MAX) {
+				this.#pending = [];
+				this.#backpressured = false;
+				this.stop();
+				this.emit(CLOSE);
+			}
+			return;
+		}
 
 		try {
-			res.write(ID_MSG.replace(ID_TOKEN, () => msgId));
-
-			if (arg.event !== void 0) {
-				const event = String(arg.event).replace(CR_LF, EMPTY);
-				res.write(EVENT_MSG.replace(EVENT_TOKEN, () => event));
+			if (res.write(frame) === false) {
+				this.#backpressured = true;
+				this.stop();
 			}
-
-			for (const line of this.#serialize(arg.data).split(LINE_BREAK)) {
-				res.write(DATA_MSG.replace(DATA_TOKEN, () => line) + LF);
-			}
-
-			res.write(EVENT_END);
 		} catch {
 			this.stop();
 			this.emit(CLOSE);
+		}
+	}
+
+	/**
+	 * Flushes the bounded pending queue to the response and resumes the
+	 * heartbeat when the response signals it can accept more data.
+	 *
+	 * @private
+	 * @param {import("node:http").ServerResponse} res HTTP server response
+	 */
+	#flush(res) {
+		if (this.#backpressured === false) {
+			return;
+		}
+
+		const pending = this.#pending;
+		this.#pending = [];
+
+		for (let i = 0; i < pending.length; i++) {
+			try {
+				if (res.write(pending[i].frame) === false) {
+					this.#pending = pending.slice(i);
+					return;
+				}
+			} catch {
+				this.stop();
+				this.emit(CLOSE);
+				return;
+			}
+		}
+
+		this.#backpressured = false;
+		if (this.heartbeat.ms > INT_0) {
+			this.#stopped = false;
+			this.#startHeartbeat();
 		}
 	}
 
