@@ -912,3 +912,67 @@ test("drain after stream termination is a no-op", async function () {
 	assert.ok(closed, "close should be emitted on queue overflow");
 	assert.doesNotThrow(() => res.handlers.drain(), "drain after termination should not throw");
 });
+
+test("throwing data listener does not crash the process or stop the heartbeat", async function () {
+	const ms = 250;
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource({ ms });
+	let healthyCount = 0;
+
+	es.on("data", () => {
+		throw new Error("listener boom");
+	});
+	es.on("data", () => {
+		healthyCount++;
+	});
+	es.init(void 0, res);
+
+	await delay(ms + 10);
+	assert.ok(healthyCount >= 1, "Healthy listener should still receive pings");
+	await delay(ms + 100);
+	assert.ok(healthyCount >= 2, "Heartbeat should keep rescheduling after a throwing listener");
+	es.stop();
+	es.removeAllListeners("data");
+});
+
+test("intermittently throwing data listener keeps the heartbeat rescheduling", async function () {
+	const ms = 250;
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource({ ms });
+	let healthyCount = 0;
+	let throws = true;
+
+	es.on("data", () => {
+		if (throws === true) {
+			throws = false;
+			throw new Error("intermittent boom");
+		}
+	});
+	es.on("data", () => {
+		healthyCount++;
+	});
+	es.init(void 0, res);
+
+	await delay(ms + 10);
+	assert.ok(healthyCount >= 1, "Healthy listener should receive pings after an intermittent throw");
+	es.stop();
+	es.removeAllListeners("data");
+});

@@ -198,7 +198,17 @@ export class EventSource extends EventEmitter {
 				return;
 			}
 			if (this.listenerCount(DATA) > 0) {
-				this.send(this.heartbeat.msg, this.heartbeat.event);
+				const arg = { data: this.heartbeat.msg, event: this.heartbeat.event, id: undefined };
+				for (const listener of this.listeners(DATA)) {
+					try {
+						listener.call(this, arg);
+					} catch {
+						// A throwing `data` listener must not escape the timer
+						// callback, crash the process, or prevent other
+						// listeners from receiving the ping. The interval
+						// keeps rescheduling.
+					}
+				}
 			}
 		}, this.heartbeat.ms);
 	}
