@@ -8,6 +8,7 @@ const mockRequest = {
 	on: (arg, fn) => {
 		mockRequest.handlers[arg] = fn;
 	},
+	off: () => void 0,
 	socket: {
 		setTimeout: () => void 0,
 		setNoDelay: () => void 0,
@@ -19,6 +20,7 @@ const mockResponse = {
 	statusCode: 0,
 	headers: {},
 	on: () => void 0,
+	off: () => void 0,
 	setHeader: (key, value) => {
 		mockResponse.headers[key] = value;
 	},
@@ -366,6 +368,106 @@ test("throwing toJSON payload does not throw", async function () {
 
 	assert.doesNotThrow(() => es.send(bad), "Throwing toJSON payload should not throw");
 	assert.ok(chunks.join("").startsWith("id: 0\n"), "Should transmit a frame");
+});
+
+test("repeated init() does not duplicate transmit listeners", async function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.init(void 0, res);
+
+	assert.equal(es.listenerCount("data"), 1, "Should have exactly one transmit listener");
+	es.send("hello");
+	assert.equal(
+		chunks.join(""),
+		"id: 0\ndata: hello\n\n",
+		"A single send() should write exactly one frame",
+	);
+});
+
+test("repeated init() does not duplicate close handlers", async function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource();
+	let closed = 0;
+	es.on("close", () => {
+		closed++;
+	});
+	es.init(void 0, res);
+	es.init(void 0, res);
+
+	res.handlers.close();
+	assert.equal(closed, 1, "close should be emitted exactly once");
+	assert.equal(es.listenerCount("data"), 0, "transmit listener should be removed");
+});
+
+test("repeated init() does not start a second heartbeat chain", async function () {
+	const ms = 250;
+	const es = eventsource({ ms }, "Hello World!");
+	es.init(mockRequest, mockResponse);
+	es.init(mockRequest, mockResponse);
+	let pingCount = 0;
+
+	es.on("data", () => {
+		pingCount++;
+	});
+
+	await delay(ms + 10);
+	assert.equal(pingCount, 1, "Should have received exactly one ping");
+	es.stop();
+	es.removeAllListeners("data");
+});
+
+test("init() after close is safe", async function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource();
+	es.init(void 0, res);
+	res.handlers.close();
+	assert.doesNotThrow(() => {
+		es.init(void 0, res);
+	});
+	assert.equal(es.listenerCount("data"), 1, "Should re-attach exactly one transmit listener");
+});
+
+test("init() without request or response is safe", function () {
+	const es = eventsource();
+	assert.doesNotThrow(() => {
+		es.init();
+	});
+	assert.equal(es.listenerCount("data"), 0, "Should not attach any transmit listener");
 });
 
 test("CLOSE event stops heartbeat — no ping after disconnect", async function () {

@@ -106,6 +106,18 @@ class EventSource extends node_events.EventEmitter {
 	/** @type {NodeJS.Timeout|null} */
 	#heartbeatTimeout = null;
 
+	/** @type {number} Monotonic message-id counter, preserved across re-inits. */
+	#id = INT_NEG_1;
+
+	/** @type {Function|null} The active `data` transmit listener. */
+	#transmitFn = null;
+
+	/** @type {{target: object, fn: Function}|null} The active request close handler. */
+	#reqClose = null;
+
+	/** @type {{target: object, fn: Function}|null} The active response close handler. */
+	#resClose = null;
+
 	/**
 	 * Creates an EventSource instance with optional messages to be transmitted
 	 * on successful connection.
@@ -125,6 +137,10 @@ class EventSource extends node_events.EventEmitter {
 		};
 		this.initial = str ? [config, ...args] : [...args];
 		this.#heartbeatTimeout = null;
+		this.#id = INT_NEG_1;
+		this.#transmitFn = null;
+		this.#reqClose = null;
+		this.#resClose = null;
 		this.setMaxListeners(INT_0);
 	}
 
@@ -137,18 +153,35 @@ class EventSource extends node_events.EventEmitter {
 	 * @returns {this} The EventSource instance
 	 */
 	init(req, res) {
-		let id = INT_NEG_1;
-		const fn = (arg) => this.#transmit(res, arg, ++id);
+		// Remove any previously-attached transmit listener and close handlers
+		// so repeated init() calls do not accumulate listeners or heartbeat chains.
+		if (this.#transmitFn !== null) {
+			this.off(DATA, this.#transmitFn);
+			this.#transmitFn = null;
+		}
+		if (this.#reqClose !== null) {
+			this.#reqClose.target.off(CLOSE, this.#reqClose.fn);
+			this.#reqClose = null;
+		}
+		if (this.#resClose !== null) {
+			this.#resClose.target.off(CLOSE, this.#resClose.fn);
+			this.#resClose = null;
+		}
+		this.stop();
+
+		const fn = (arg) => this.#transmit(res, arg, ++this.#id);
 
 		if (req !== void 0) {
 			req.socket.setTimeout(INT_0);
 			req.socket.setNoDelay(true);
 			req.socket.setKeepAlive(true);
-			req.on(CLOSE, () => {
+			const close = () => {
 				this.off(DATA, fn);
 				this.stop();
 				this.emit(CLOSE);
-			});
+			};
+			req.on(CLOSE, close);
+			this.#reqClose = { target: req, fn: close };
 		}
 
 		if (res !== void 0) {
@@ -157,11 +190,14 @@ class EventSource extends node_events.EventEmitter {
 			res.setHeader(CACHE_CONTROL, NO_STORE_MAX_AGE_0);
 			res.setHeader(CONNECTION, KEEP_ALIVE);
 			this.on(DATA, fn);
-			res.on(CLOSE, () => {
+			this.#transmitFn = fn;
+			const close = () => {
 				this.off(DATA, fn);
 				this.stop();
 				this.emit(CLOSE);
-			});
+			};
+			res.on(CLOSE, close);
+			this.#resClose = { target: res, fn: close };
 		}
 
 		this.initial.forEach((i) => this.send(i));
