@@ -3,7 +3,7 @@
  *
  * @copyright 2026 Jason Mulligan <jason.mulligan@avoidwork.com>
  * @license BSD-3-Clause
- * @version 3.1.2
+ * @version 3.1.3
  */
 import {EventEmitter}from'node:events';/**
  * SSE protocol constants and defaults.
@@ -23,6 +23,12 @@ const ID_MSG = "id: %ID\n";
 /** Token replaced within {@link ID_MSG}. */
 const ID_TOKEN = "%ID";
 
+/** SSE `retry:` field template. */
+const RETRY_MSG = "retry: %RETRY\n";
+
+/** Token replaced within {@link RETRY_MSG}. */
+const RETRY_TOKEN = "%RETRY";
+
 /** SSE `event:` field template. */
 const EVENT_MSG = "event: %EVENT\n";
 
@@ -34,6 +40,12 @@ const DATA_MSG = "data: %DATA";
 
 /** Token replaced within {@link DATA_MSG}. */
 const DATA_TOKEN = "%DATA";
+
+/** SSE comment field template (one line, no terminator). */
+const COMMENT_MSG = ": %MSG\n";
+
+/** Token replaced within {@link COMMENT_MSG}. */
+const COMMENT_TOKEN = "%MSG";
 
 /** Line terminator for SSE fields. */
 const LF = "\n";
@@ -68,6 +80,9 @@ const INT_NEG_1 = -1;
 /** Integer `0` sentinel. */
 const INT_0 = 0;
 
+/** Integer `2` sentinel. */
+const INT_2 = 2;
+
 /** Integer `200` sentinel. */
 const INT_200 = 200;
 
@@ -89,8 +104,23 @@ const CONNECTION = "connection";
 /** HTTP keep-alive connection value. */
 const KEEP_ALIVE = "keep-alive";
 
+/** HTTP `x-accel-buffering` header name. */
+const X_ACCEL_BUFFERING = "x-accel-buffering";
+
+/** Value disabling reverse-proxy buffering for SSE responses. */
+const NO = "no";
+
 /** The `close` event name. */
-const CLOSE = "close";/**
+const CLOSE = "close";
+
+/** The `drain` event name. */
+const DRAIN = "drain";
+
+/** Maximum number of pending frames buffered under backpressure before the stream terminates. */
+const BACKPRESSURE_QUEUE_MAX = 10;
+
+/** Finite cap on the number of listeners before Node emits a MaxListenersExceededWarning. */
+const MAX_LISTENERS = 20;/**
  * An EventEmitter-based abstraction over the EventSource API for streaming
  * server-sent events to HTTP clients.
  *
@@ -115,6 +145,18 @@ class EventSource extends EventEmitter {
 	/** @type {{target: object, fn: Function}|null} The active response close handler. */
 	#resClose = null;
 
+	/** @type {boolean} Whether the stream is currently backpressured. */
+	#backpressured = false;
+
+	/** @type {Array<{data: unknown, event?: string, id?: unknown}>} Bounded queue of pending frames. */
+	#pending = [];
+
+	/** @type {{target: object, fn: Function}|null} The active response drain handler. */
+	#drainFn = null;
+
+	/** @type {import("node:http").ServerResponse|null} The active response, used by the heartbeat. */
+	#res = null;
+
 	/**
 	 * Creates an EventSource instance with optional messages to be transmitted
 	 * on successful connection.
@@ -124,7 +166,7 @@ class EventSource extends EventEmitter {
 	 */
 	constructor(config, ...args) {
 		const str = typeof config === STRING,
-			obj = !str && config !== void 0 && config instanceof Object;
+			obj = !str && typeof config === OBJECT && config !== null;
 
 		super();
 		this.heartbeat = {
@@ -132,6 +174,7 @@ class EventSource extends EventEmitter {
 			ms: obj && typeof config.ms === NUMBER ? config.ms : INT_0,
 			msg: obj && typeof config.msg === STRING ? config.msg : PING,
 		};
+		this.retry = obj && typeof config.retry === NUMBER ? config.retry : void 0;
 		this.initial = str ? [config, ...args] : [...args];
 		this.#heartbeatTimeout = null;
 		this.#stopped = false;
@@ -139,12 +182,24 @@ class EventSource extends EventEmitter {
 		this.#transmitFn = null;
 		this.#reqClose = null;
 		this.#resClose = null;
-		this.setMaxListeners(INT_0);
+		this.#backpressured = false;
+		this.#pending = [];
+		this.#drainFn = null;
+		this.#res = null;
+		this.setMaxListeners(MAX_LISTENERS);
 	}
 
 	/**
 	 * Initializes the SSE stream, sets response headers, and starts the
 	 * heartbeat if configured.
+	 *
+	 * When `req` is provided, the socket's idle timeout is disabled
+	 * (`req.socket.setTimeout(0)`) so the connection stays open for the
+	 * lifetime of the stream; the heartbeat is the intended keep-alive
+	 * mechanism. This overrides any server-level socket idle-timeout policy
+	 * for the connection, so operators relying on socket timeouts as a
+	 * resource-exhaustion mitigation should account for SSE connections
+	 * separately.
 	 *
 	 * @param {import("node:http").IncomingMessage} [req] HTTP incoming request
 	 * @param {import("node:http").ServerResponse} [res] HTTP server response
@@ -165,6 +220,10 @@ class EventSource extends EventEmitter {
 			this.#resClose.target.off(CLOSE, this.#resClose.fn);
 			this.#resClose = null;
 		}
+		if (this.#drainFn !== null) {
+			this.#drainFn.target.off(DRAIN, this.#drainFn.fn);
+			this.#drainFn = null;
+		}
 		this.stop();
 
 		const fn = (arg) => this.#transmit(res, arg, ++this.#id);
@@ -183,10 +242,16 @@ class EventSource extends EventEmitter {
 		}
 
 		if (res !== void 0) {
+			this.#res = res;
 			res.statusCode = INT_200;
 			res.setHeader(CONTENT_TYPE, TEXT_EVENT_STREAM);
 			res.setHeader(CACHE_CONTROL, NO_STORE_MAX_AGE_0);
-			res.setHeader(CONNECTION, KEEP_ALIVE);
+			res.setHeader(X_ACCEL_BUFFERING, NO);
+			// `connection` is a forbidden header in HTTP/2 and throws
+			// ERR_HTTP2_INVALID_HEADER_VALUE, so only set it for HTTP/1.x.
+			if (res.httpVersionMajor < INT_2) {
+				res.setHeader(CONNECTION, KEEP_ALIVE);
+			}
 			this.on(DATA, fn);
 			this.#transmitFn = fn;
 			const close = () => {
@@ -196,6 +261,9 @@ class EventSource extends EventEmitter {
 			};
 			res.on(CLOSE, close);
 			this.#resClose = { target: res, fn: close };
+			const drain = () => this.#flush(res);
+			res.on(DRAIN, drain);
+			this.#drainFn = { target: res, fn: drain };
 		}
 
 		this.initial.forEach((i) => this.send(i));
@@ -220,8 +288,14 @@ class EventSource extends EventEmitter {
 				this.#heartbeatTimeout = null;
 				return;
 			}
-			if (this.listenerCount(DATA) > 0) {
-				this.send(this.heartbeat.msg, this.heartbeat.event);
+			if (this.listenerCount(DATA) > 0 && this.#res !== null) {
+				const frame = COMMENT_MSG.replace(COMMENT_TOKEN, () => this.heartbeat.msg) + EVENT_END;
+				try {
+					this.#res.write(frame);
+				} catch {
+					// A write failure must not escape the timer callback or
+					// crash the process. The interval keeps rescheduling.
+				}
 			}
 		}, this.heartbeat.ms);
 	}
@@ -252,24 +326,75 @@ class EventSource extends EventEmitter {
 			return;
 		}
 
-		const msgId = Number.isInteger(arg.id) ? arg.id : id;
+		const msgId = arg.id !== void 0 ? String(arg.id).replace(CR_LF, EMPTY) : id;
+		let frame = this.retry !== void 0 ? RETRY_MSG.replace(RETRY_TOKEN, () => this.retry) : EMPTY;
+		frame += ID_MSG.replace(ID_TOKEN, () => msgId);
+
+		if (arg.event !== void 0) {
+			const event = String(arg.event).replace(CR_LF, EMPTY);
+			frame += EVENT_MSG.replace(EVENT_TOKEN, () => event);
+		}
+
+		for (const line of this.#serialize(arg.data).split(LINE_BREAK)) {
+			frame += DATA_MSG.replace(DATA_TOKEN, () => line) + LF;
+		}
+
+		frame += EVENT_END;
+
+		if (this.#backpressured === true) {
+			this.#pending.push({ frame });
+			if (this.#pending.length > BACKPRESSURE_QUEUE_MAX) {
+				this.#pending = [];
+				this.#backpressured = false;
+				this.stop();
+				this.emit(CLOSE);
+			}
+			return;
+		}
 
 		try {
-			res.write(ID_MSG.replace(ID_TOKEN, () => msgId));
-
-			if (arg.event !== void 0) {
-				const event = String(arg.event).replace(CR_LF, EMPTY);
-				res.write(EVENT_MSG.replace(EVENT_TOKEN, () => event));
+			if (res.write(frame) === false) {
+				this.#backpressured = true;
+				this.stop();
 			}
-
-			for (const line of this.#serialize(arg.data).split(LINE_BREAK)) {
-				res.write(DATA_MSG.replace(DATA_TOKEN, () => line) + LF);
-			}
-
-			res.write(EVENT_END);
 		} catch {
 			this.stop();
 			this.emit(CLOSE);
+		}
+	}
+
+	/**
+	 * Flushes the bounded pending queue to the response and resumes the
+	 * heartbeat when the response signals it can accept more data.
+	 *
+	 * @private
+	 * @param {import("node:http").ServerResponse} res HTTP server response
+	 */
+	#flush(res) {
+		if (this.#backpressured === false) {
+			return;
+		}
+
+		const pending = this.#pending;
+		this.#pending = [];
+
+		for (let i = 0; i < pending.length; i++) {
+			try {
+				if (res.write(pending[i].frame) === false) {
+					this.#pending = pending.slice(i);
+					return;
+				}
+			} catch {
+				this.stop();
+				this.emit(CLOSE);
+				return;
+			}
+		}
+
+		this.#backpressured = false;
+		if (this.heartbeat.ms > INT_0) {
+			this.#stopped = false;
+			this.#startHeartbeat();
 		}
 	}
 
@@ -282,6 +407,9 @@ class EventSource extends EventEmitter {
 	 * @returns {string} The serialized payload
 	 */
 	#serialize(data) {
+		if (data === void 0 || data === null) {
+			return EMPTY;
+		}
 		if (typeof data !== OBJECT) {
 			return String(data);
 		}
