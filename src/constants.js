@@ -16,6 +16,12 @@ export const ID_MSG = "id: %ID\n";
 /** Token replaced within {@link ID_MSG}. */
 export const ID_TOKEN = "%ID";
 
+/** SSE `retry:` field template. */
+export const RETRY_MSG = "retry: %RETRY\n";
+
+/** Token replaced within {@link RETRY_MSG}. */
+export const RETRY_TOKEN = "%RETRY";
+
 /** SSE `event:` field template. */
 export const EVENT_MSG = "event: %EVENT\n";
 

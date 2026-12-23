@@ -1192,3 +1192,72 @@ test("send() strips CR/LF from a caller-supplied id", function () {
 		"Should strip CR/LF from the id field",
 	);
 });
+
+test("send() emits a retry field when configured", function () {
+	const es = eventsource({ retry: 3000 });
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("payload");
+
+	const frame = chunks.join("");
+	assert.equal(
+		frame,
+		"retry: 3000\nid: 0\ndata: payload\n\n",
+		"Should emit the retry field when configured",
+	);
+});
+
+test("send() omits the retry field when not configured", function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("payload");
+
+	const frame = chunks.join("");
+	assert.equal(
+		frame,
+		"id: 0\ndata: payload\n\n",
+		"Should omit the retry field when not configured",
+	);
+});
+
+test("send() emits a retry field of zero", function () {
+	const es = eventsource({ retry: 0 });
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("payload");
+
+	const frame = chunks.join("");
+	assert.equal(
+		frame,
+		"retry: 0\nid: 0\ndata: payload\n\n",
+		"Should emit the retry field as an integer",
+	);
+});
