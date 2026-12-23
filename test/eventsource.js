@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { eventsource } from "../dist/tiny-eventsource.cjs";
+import { eventsource } from "../src/eventsource.js";
 
 const mockRequest = {
 	handlers: {},
@@ -59,7 +59,7 @@ test("heartbeat interval fires", async function () {
 				finish = true;
 				assert.equal(arg.data, "ping", "Should be 'ping'");
 				es.off("data", fn);
-				es.heartbeat.ms = 0;
+				es.stop();
 				resolve();
 			}
 		};
@@ -505,5 +505,64 @@ test("CLOSE event stops heartbeat — no ping after disconnect", async function 
 	req.handlers.close();
 	await delay(ms + 100);
 	assert.equal(pingCount, pingCount, "Should not receive more pings after disconnect");
+	es.removeAllListeners("data");
+});
+
+test("response-only init stops heartbeat on res close", async function () {
+	const ms = 250;
+	const res = {
+		statusCode: 0,
+		headers: {},
+		handlers: {},
+		on: (arg, fn) => {
+			res.handlers[arg] = fn;
+		},
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource({ ms }, "Hello World!");
+	let pingCount = 0;
+	let closed = false;
+
+	es.on("data", () => {
+		pingCount++;
+	});
+	es.on("close", () => {
+		closed = true;
+	});
+	es.init(void 0, res);
+
+	await delay(ms + 10);
+	assert.ok(pingCount >= 1, "Should have received at least one ping");
+	res.handlers.close();
+	assert.ok(closed, "close should be emitted when the response closes");
+	assert.equal(es.listenerCount("data"), 1, "only the user data listener should remain");
+	await delay(ms + 100);
+	assert.equal(pingCount, pingCount, "Should not receive more pings after disconnect");
+	es.removeAllListeners("data");
+});
+
+test("stop() during a heartbeat tick stays stopped", async function () {
+	const ms = 250;
+	const es = eventsource({ ms });
+	let pingCount = 0;
+	let stopped = false;
+
+	es.on("data", () => {
+		pingCount++;
+		if (stopped === false) {
+			stopped = true;
+			es.stop();
+		}
+	});
+	es.init(mockRequest, mockResponse);
+
+	await delay(ms + 10);
+	assert.ok(pingCount >= 1, "Should have received at least one ping");
+	await delay(ms * 2 + 100);
+	assert.equal(pingCount, 1, "Should not receive more pings after stop() during a tick");
 	es.removeAllListeners("data");
 });
