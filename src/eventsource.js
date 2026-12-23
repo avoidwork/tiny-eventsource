@@ -101,6 +101,14 @@ export class EventSource extends EventEmitter {
 	 * Initializes the SSE stream, sets response headers, and starts the
 	 * heartbeat if configured.
 	 *
+	 * When `req` is provided, the socket's idle timeout is disabled
+	 * (`req.socket.setTimeout(0)`) so the connection stays open for the
+	 * lifetime of the stream; the heartbeat is the intended keep-alive
+	 * mechanism. This overrides any server-level socket idle-timeout policy
+	 * for the connection, so operators relying on socket timeouts as a
+	 * resource-exhaustion mitigation should account for SSE connections
+	 * separately.
+	 *
 	 * @param {import("node:http").IncomingMessage} [req] HTTP incoming request
 	 * @param {import("node:http").ServerResponse} [res] HTTP server response
 	 * @returns {this} The EventSource instance
