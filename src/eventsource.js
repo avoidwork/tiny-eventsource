@@ -17,6 +17,7 @@ import {
 	ID_MSG,
 	ID_TOKEN,
 	INT_0,
+	INT_2,
 	INT_200,
 	INT_NEG_1,
 	KEEP_ALIVE,
@@ -144,7 +145,11 @@ export class EventSource extends EventEmitter {
 			res.statusCode = INT_200;
 			res.setHeader(CONTENT_TYPE, TEXT_EVENT_STREAM);
 			res.setHeader(CACHE_CONTROL, NO_STORE_MAX_AGE_0);
-			res.setHeader(CONNECTION, KEEP_ALIVE);
+			// `connection` is a forbidden header in HTTP/2 and throws
+			// ERR_HTTP2_INVALID_HEADER_VALUE, so only set it for HTTP/1.x.
+			if (res.httpVersionMajor < INT_2) {
+				res.setHeader(CONNECTION, KEEP_ALIVE);
+			}
 			this.on(DATA, fn);
 			this.#transmitFn = fn;
 			const close = () => {

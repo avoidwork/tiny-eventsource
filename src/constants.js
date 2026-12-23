@@ -61,6 +61,9 @@ export const INT_NEG_1 = -1;
 /** Integer `0` sentinel. */
 export const INT_0 = 0;
 
+/** Integer `2` sentinel. */
+export const INT_2 = 2;
+
 /** Integer `200` sentinel. */
 export const INT_200 = 200;
 

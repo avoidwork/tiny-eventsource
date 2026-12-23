@@ -139,6 +139,46 @@ test("send custom events", async function () {
 	});
 });
 
+test("init() skips connection header on HTTP/2 responses", function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		httpVersionMajor: 2,
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource();
+	assert.doesNotThrow(() => {
+		es.init(void 0, res);
+	});
+	assert.equal(res.headers.connection, void 0, "Should not set the connection header on HTTP/2");
+});
+
+test("init() sets connection header on HTTP/1.x responses", function () {
+	const res = {
+		statusCode: 0,
+		headers: {},
+		httpVersionMajor: 1,
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: () => void 0,
+	};
+	const es = eventsource();
+	es.init(void 0, res);
+	assert.equal(
+		res.headers.connection,
+		"keep-alive",
+		"Should set the connection header on HTTP/1.x",
+	);
+});
+
 test("stop() cancels active heartbeat", async function () {
 	const ms = 300;
 	const es = eventsource({ ms }, "Hello World!");
