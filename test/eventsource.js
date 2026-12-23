@@ -25,9 +25,7 @@ const mockResponse = {
 	setHeader: (key, value) => {
 		mockResponse.headers[key] = value;
 	},
-	write: () => {
-		mockRequest.handlers.close();
-	},
+	write: () => void 0,
 };
 
 test("stock configuration", function () {
@@ -611,9 +609,10 @@ test("CLOSE event stops heartbeat — no ping after disconnect", async function 
 
 	await delay(ms + 10);
 	assert.ok(pingCount >= 1, "Should have received at least one ping");
+	const countBeforeDisconnect = pingCount;
 	req.handlers.close();
 	await delay(ms + 100);
-	assert.equal(pingCount, pingCount, "Should not receive more pings after disconnect");
+	assert.equal(pingCount, countBeforeDisconnect, "Should not receive more pings after disconnect");
 	es.removeAllListeners("data");
 });
 
