@@ -8,7 +8,7 @@ Defines the externally observable behavior of stopping the heartbeat: the `stop(
 
 ### Requirement: EventSource SHALL have a stop() method that cancels the heartbeat timeout
 
-The EventSource class MUST expose a `stop()` method that cancels any pending heartbeat timeout scheduled by the internal `heartbeat()` function.
+The EventSource class MUST expose a `stop()` method that cancels any pending heartbeat timeout scheduled by the internal `heartbeat()` function, and MUST remain effective even when invoked synchronously from within a heartbeat tick.
 
 #### Scenario: stop() cancels active heartbeat
 
@@ -29,3 +29,8 @@ The EventSource class MUST expose a `stop()` method that cancels any pending hea
 
 - **WHEN** `stop()` is called multiple times in succession
 - **THEN** no errors MUST be thrown and the heartbeat MUST remain cancelled
+
+#### Scenario: stop() during a heartbeat tick stays stopped
+
+- **WHEN** `stop()` is called synchronously from within a heartbeat tick
+- **THEN** the heartbeat MUST remain cancelled and no further ping events MUST be emitted
