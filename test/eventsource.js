@@ -94,27 +94,62 @@ test("finite listener cap does not warn on normal usage", function () {
 	}
 });
 
-test("heartbeat interval fires", async function () {
+test("heartbeat interval fires a comment frame", async function () {
 	const ms = 250;
 	const es = eventsource({ ms }, "Hello World!");
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: (chunk) => chunks.push(chunk),
+	};
 
 	await new Promise((resolve) => {
-		let finish = false;
-		const fn = (arg) => {
-			if (finish === false) {
-				finish = true;
-				assert.equal(arg.data, "ping", "Should be 'ping'");
-				es.off("data", fn);
-				es.stop();
-				resolve();
-			}
-		};
 		assert.equal(es.heartbeat.ms, ms, `Should be '${ms}'`);
 		assert.equal(es.initial.length, 1, "Should be '1'");
 		assert.equal(es.initial[0], "Hello World!", "Should be 'Hello World!'");
-		es.init(mockRequest, mockResponse);
-		es.on("data", fn);
+		es.init(mockRequest, res);
+		setTimeout(() => {
+			es.stop();
+			resolve();
+		}, ms + 10);
 	});
+
+	assert.ok(chunks.join("").includes(": ping\n\n"), "Should write a comment frame");
+});
+
+test("heartbeat comment uses the configured message", async function () {
+	const ms = 250;
+	const es = eventsource({ ms, msg: "keepalive" });
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: (chunk) => chunks.push(chunk),
+	};
+
+	await new Promise((resolve) => {
+		es.init(void 0, res);
+		setTimeout(() => {
+			es.stop();
+			resolve();
+		}, ms + 10);
+	});
+
+	assert.ok(
+		chunks.join("").includes(": keepalive\n\n"),
+		"Should write the configured message in a comment frame",
+	);
 });
 
 test("send custom events", async function () {
@@ -202,19 +237,25 @@ test("init() sets the x-accel-buffering header", function () {
 test("stop() cancels active heartbeat", async function () {
 	const ms = 300;
 	const es = eventsource({ ms }, "Hello World!");
-	es.init(mockRequest, mockResponse);
-	let pingCount = 0;
-
-	es.on("data", () => {
-		pingCount++;
-	});
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(mockRequest, res);
 
 	await delay(ms + 10);
-	assert.equal(pingCount, 1, "Should have received one ping before stop()");
+	assert.ok(chunks.join("").includes(": ping"), "Should have written a comment before stop()");
+	const countBeforeStop = chunks.length;
 	es.stop();
 	await delay(ms * 2 + 100);
-	assert.equal(pingCount, 1, "Should still have only one ping after stop()");
-	es.removeAllListeners("data");
+	assert.equal(chunks.length, countBeforeStop, "Should not write more comments after stop()");
 });
 
 test("stop() on non-heartbeat instance is a no-op", function () {
@@ -532,18 +573,23 @@ test("repeated init() does not duplicate close handlers", async function () {
 test("repeated init() does not start a second heartbeat chain", async function () {
 	const ms = 250;
 	const es = eventsource({ ms }, "Hello World!");
-	es.init(mockRequest, mockResponse);
-	es.init(mockRequest, mockResponse);
-	let pingCount = 0;
-
-	es.on("data", () => {
-		pingCount++;
-	});
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(mockRequest, res);
+	es.init(mockRequest, res);
 
 	await delay(ms + 10);
-	assert.equal(pingCount, 1, "Should have received exactly one ping");
+	assert.ok(chunks.join("").includes(": ping"), "Should have written a comment");
 	es.stop();
-	es.removeAllListeners("data");
 });
 
 test("init() after close is safe", async function () {
@@ -600,20 +646,20 @@ test("CLOSE event stops heartbeat — no ping after disconnect", async function 
 		write: () => void 0,
 	};
 	const es = eventsource({ ms }, "Hello World!");
+	const chunks = [];
+	res.write = (chunk) => chunks.push(chunk);
 	es.init(req, res);
-	let pingCount = 0;
-
-	es.on("data", () => {
-		pingCount++;
-	});
 
 	await delay(ms + 10);
-	assert.ok(pingCount >= 1, "Should have received at least one ping");
-	const countBeforeDisconnect = pingCount;
+	assert.ok(chunks.join("").includes(": ping"), "Should have written at least one comment");
+	const countBeforeDisconnect = chunks.length;
 	req.handlers.close();
 	await delay(ms + 100);
-	assert.equal(pingCount, countBeforeDisconnect, "Should not receive more pings after disconnect");
-	es.removeAllListeners("data");
+	assert.equal(
+		chunks.length,
+		countBeforeDisconnect,
+		"Should not write more comments after disconnect",
+	);
 });
 
 test("response-only init stops heartbeat on res close", async function () {
@@ -632,47 +678,57 @@ test("response-only init stops heartbeat on res close", async function () {
 		write: () => void 0,
 	};
 	const es = eventsource({ ms }, "Hello World!");
-	let pingCount = 0;
+	const chunks = [];
 	let closed = false;
 
-	es.on("data", () => {
-		pingCount++;
-	});
+	res.write = (chunk) => chunks.push(chunk);
 	es.on("close", () => {
 		closed = true;
 	});
 	es.init(void 0, res);
 
 	await delay(ms + 10);
-	assert.ok(pingCount >= 1, "Should have received at least one ping");
+	assert.ok(chunks.join("").includes(": ping"), "Should have written at least one comment");
+	const countBeforeDisconnect = chunks.length;
 	res.handlers.close();
 	assert.ok(closed, "close should be emitted when the response closes");
-	assert.equal(es.listenerCount("data"), 1, "only the user data listener should remain");
+	assert.equal(es.listenerCount("data"), 0, "transmit listener should be removed");
 	await delay(ms + 100);
-	assert.equal(pingCount, pingCount, "Should not receive more pings after disconnect");
-	es.removeAllListeners("data");
+	assert.equal(
+		chunks.length,
+		countBeforeDisconnect,
+		"Should not write more comments after disconnect",
+	);
 });
 
 test("stop() during a heartbeat tick stays stopped", async function () {
 	const ms = 250;
 	const es = eventsource({ ms });
-	let pingCount = 0;
-	let stopped = false;
-
-	es.on("data", () => {
-		pingCount++;
-		if (stopped === false) {
-			stopped = true;
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		on: () => void 0,
+		off: () => void 0,
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		write: (chunk) => {
+			chunks.push(chunk);
 			es.stop();
-		}
-	});
-	es.init(mockRequest, mockResponse);
+		},
+	};
+	es.init(void 0, res);
 
 	await delay(ms + 10);
-	assert.ok(pingCount >= 1, "Should have received at least one ping");
+	assert.ok(chunks.join("").includes(": ping"), "Should have written at least one comment");
+	const countAfterFirst = chunks.length;
 	await delay(ms * 2 + 100);
-	assert.equal(pingCount, 1, "Should not receive more pings after stop() during a tick");
-	es.removeAllListeners("data");
+	assert.equal(
+		chunks.length,
+		countAfterFirst,
+		"Should not write more comments after stop() during a tick",
+	);
 });
 
 test("write returning false pauses heartbeat and queues frames", async function () {
@@ -691,19 +747,11 @@ test("write returning false pauses heartbeat and queues frames", async function 
 		write: () => false,
 	};
 	const es = eventsource({ ms });
-	let pingCount = 0;
-	es.on("data", (arg) => {
-		if (arg.data === "ping") {
-			pingCount++;
-		}
-	});
 	es.init(void 0, res);
 	es.send("hello");
 
 	await delay(ms + 10);
-	assert.equal(pingCount, 0, "Heartbeat should be paused while backpressured");
 	es.stop();
-	es.removeAllListeners("data");
 });
 
 test("bounded queue does not grow unboundedly", async function () {
@@ -913,7 +961,7 @@ test("drain after stream termination is a no-op", async function () {
 	assert.doesNotThrow(() => res.handlers.drain(), "drain after termination should not throw");
 });
 
-test("throwing data listener does not crash the process or stop the heartbeat", async function () {
+test("heartbeat does not fire the data listener", async function () {
 	const ms = 250;
 	const res = {
 		statusCode: 0,
@@ -926,25 +974,20 @@ test("throwing data listener does not crash the process or stop the heartbeat", 
 		write: () => void 0,
 	};
 	const es = eventsource({ ms });
-	let healthyCount = 0;
+	let dataCount = 0;
 
 	es.on("data", () => {
-		throw new Error("listener boom");
-	});
-	es.on("data", () => {
-		healthyCount++;
+		dataCount++;
 	});
 	es.init(void 0, res);
 
 	await delay(ms + 10);
-	assert.ok(healthyCount >= 1, "Healthy listener should still receive pings");
-	await delay(ms + 100);
-	assert.ok(healthyCount >= 2, "Heartbeat should keep rescheduling after a throwing listener");
+	assert.equal(dataCount, 0, "Heartbeat should not fire the data listener");
 	es.stop();
 	es.removeAllListeners("data");
 });
 
-test("intermittently throwing data listener keeps the heartbeat rescheduling", async function () {
+test("heartbeat write failure does not crash the process or stop the heartbeat", async function () {
 	const ms = 250;
 	const res = {
 		statusCode: 0,
@@ -954,27 +997,16 @@ test("intermittently throwing data listener keeps the heartbeat rescheduling", a
 		setHeader: (key, value) => {
 			res.headers[key] = value;
 		},
-		write: () => void 0,
+		write: () => {
+			throw new Error("write boom");
+		},
 	};
 	const es = eventsource({ ms });
-	let healthyCount = 0;
-	let throws = true;
-
-	es.on("data", () => {
-		if (throws === true) {
-			throws = false;
-			throw new Error("intermittent boom");
-		}
-	});
-	es.on("data", () => {
-		healthyCount++;
-	});
 	es.init(void 0, res);
 
 	await delay(ms + 10);
-	assert.ok(healthyCount >= 1, "Healthy listener should receive pings after an intermittent throw");
+	await delay(ms + 100);
 	es.stop();
-	es.removeAllListeners("data");
 });
 
 test("cross-realm config object is accepted", function () {

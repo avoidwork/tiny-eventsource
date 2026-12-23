@@ -28,6 +28,12 @@ export const DATA_MSG = "data: %DATA";
 /** Token replaced within {@link DATA_MSG}. */
 export const DATA_TOKEN = "%DATA";
 
+/** SSE comment field template (one line, no terminator). */
+export const COMMENT_MSG = ": %MSG\n";
+
+/** Token replaced within {@link COMMENT_MSG}. */
+export const COMMENT_TOKEN = "%MSG";
+
 /** Line terminator for SSE fields. */
 export const LF = "\n";
 
