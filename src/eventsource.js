@@ -319,6 +319,9 @@ export class EventSource extends EventEmitter {
 	 * @returns {string} The serialized payload
 	 */
 	#serialize(data) {
+		if (data === void 0 || data === null) {
+			return EMPTY;
+		}
 		if (typeof data !== OBJECT) {
 			return String(data);
 		}

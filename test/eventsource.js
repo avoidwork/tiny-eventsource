@@ -1010,3 +1010,62 @@ test("array config uses defaults", function () {
 	assert.equal(es.heartbeat.ms, 0, "Should use default ms");
 	assert.equal(es.heartbeat.msg, "ping", "Should use default msg");
 });
+
+test("undefined data writes an empty data field", function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send(undefined);
+
+	const frame = chunks.join("");
+	assert.equal(frame, "id: 0\ndata: \n\n", "Should write an empty data field, not 'undefined'");
+	assert.ok(!frame.includes("undefined"), "Should not contain the literal 'undefined'");
+});
+
+test("null data writes an empty data field", function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send(null);
+
+	const frame = chunks.join("");
+	assert.equal(frame, "id: 0\ndata: \n\n", "Should write an empty data field, not 'null'");
+	assert.ok(!frame.includes("null"), "Should not contain the literal 'null'");
+});
+
+test("empty string data writes an empty data field", function () {
+	const es = eventsource();
+	const chunks = [];
+	const res = {
+		statusCode: 0,
+		headers: {},
+		setHeader: (key, value) => {
+			res.headers[key] = value;
+		},
+		on: () => void 0,
+		write: (chunk) => chunks.push(chunk),
+	};
+	es.init(void 0, res);
+	es.send("");
+
+	const frame = chunks.join("");
+	assert.equal(frame, "id: 0\ndata: \n\n", "Should write an empty data field");
+});
